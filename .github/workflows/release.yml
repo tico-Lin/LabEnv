@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Package & Publish LabEnv Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Build clean release archives, Python distributions, and GNU sha256sum checksums.txt
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          ZIP_NAME="labenv-manager-${TAG}-any.zip"
+          TAR_NAME="labenv-manager-${TAG}-any.tar.gz"
+
+          git archive --format=zip --prefix="labenv-${TAG}/" --output="dist/${ZIP_NAME}" HEAD
+          git archive --format=tar.gz --prefix="labenv-${TAG}/" --output="dist/${TAR_NAME}" HEAD
+
+          uv build --out-dir dist
+
+          (
+            cd dist
+            sha256sum *.zip *.tar.gz *.whl > checksums.txt
+            sha256sum -c checksums.txt
+          )
+          cat dist/checksums.txt
+
+      - name: Verify archives and checksums.txt against LabEnv Stage 3.2 updater contract
+        run: |
+          set -euo pipefail
+          uv venv .venv-verify --python 3.12
+          uv pip install --python .venv-verify/bin/python -e .
+          .venv-verify/bin/python - <<'PY'
+          import tempfile
+          from pathlib import Path
+          from labenv.core.updater import (
+              compute_file_sha256,
+              parse_checksums_txt,
+              safe_extract_archive,
+          )
+
+          dist = Path("dist")
+          checksums = parse_checksums_txt((dist / "checksums.txt").read_text(encoding="utf-8"))
+          archives = list(dist.glob("labenv-manager-*-any.zip")) + list(dist.glob("labenv-manager-*-any.tar.gz"))
+          assert len(archives) == 2, f"Expected zip + tar.gz archives, got {archives}"
+
+          for arch in archives:
+              expected = checksums.get(arch.name)
+              actual = compute_file_sha256(arch)
+              assert expected == actual, f"Checksum mismatch for {arch.name}"
+              with tempfile.TemporaryDirectory() as tmp:
+                  extracted = safe_extract_archive(arch, Path(tmp))
+                  assert (extracted / "pyproject.toml").is_file()
+                  assert (extracted / "INTEGRATION_STANDARD.md").is_file()
+          print("Release artifact & checksums.txt contract verified.")
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.whl
+            dist/checksums.txt

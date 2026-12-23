@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to **LabEnv** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-23
+
+### Added
+- **Core Env Broker & Physical Self-Isolation (`labenv.core`)**:
+  - Strict physical isolation guard preventing LabEnv from managing or sharing `site-packages` with its own runtime or host base Python (`SelfIsolationError`).
+  - Windows-first utilities including `\\?\` and UNC extended-length path normalization, case-folded path comparison keys, transient-lock retry atomic writes, pure-`ctypes` Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and POSIX `pgid` process-tree cleanup.
+  - Zero-pollution subprocess routing (`build_isolated_env`) scrubbing host `PYTHONHOME`, `PYTHONPATH`, `VIRTUAL_ENV`, `CONDA_*`, and `PYTHONUSERBASE` while injecting the `LABENV_*` runtime contract.
+- **Logical App Registry & Multi-Tier Discovery**:
+  - SQLite (WAL) registry keyed by immutable kebab-case `app_id` with structural anti-duplicate binding, safe relocation (`relocate`), extension management, requirement claims ledger, and transaction journal.
+  - Coexistence support for zero-modification standalone Tier-1 single-file `.py` scripts in shared directories, plus PEP 723, `requirements.txt`, `pyproject.toml [tool.labenv]`, `labenv.manifest.json`, and `labenv.ext.json` discovery.
+- **Three-Tier Package Governance (`PackageResolver` + `uv`)**:
+  - Live inventory across host global Python (read-only), centralized managed virtual environments (`claimed` / `transitive` / `orphan`), and mounted micro-app/extension requirements.
+  - Joint-claim PubGrub dry-run solver gate blocking conflicts (`DependencyConflictError`) and unapproved package upgrades/downgrades (`VersionDriftConfirmationRequired`) before mutating `site-packages`.
+- **GitHub Three-Tier Controlled Updater (`ControlledUpdater`)**:
+  - Covers Manager, Extensions, and Micro-Apps with ETag (`304 Not Modified`) caching, cooldown, `LABENV_GITHUB_TOKEN` private-repo auth with cross-host redirect header stripping, offline/rate-limit degradation, and zero-leak secret redaction.
+  - Mandatory consent gates, GNU `sha256sum` `checksums.txt` SHA-256 verification, Zip-Slip/Tar-Slip/symlink escape defense, Stage 3.1 dependency pre-check linkage, pure-pointer A/B slot switching (zero OS symlinks / NTFS junctions), `ActiveProcessTracker`-guarded deferred old-slot pruning, Tier 3 `--labenv-healthcheck` automatic rollback, and detached `scripts/self_update_helper.py`.
+- **Zero-Qt CLI & PySide6-Essentials MVVM Desktop GUI**:
+  - Ultra-fast zero-Qt `labenv` CLI (`env`, `bind`, `relocate`, `list`, `sync`, `run`, `inspect-host`, `update`, lazy `ui`).
+  - Optional `labenv[gui]` (`PySide6-Essentials`) desktop interface (`labenv-gui`) featuring Light/Dark/System live theme switching, DPI-independent pure vector SVG icons (zero Emoji), 75ms throttled `TerminalDrawer` with `maximumBlockCount`, `MainWindow.closeEvent` active-task cancellation guard, and dedicated conflict/consent dialogs.
+- **Integration Standard & Automated Tests**:
+  - Published three-tier calibration specification (`INTEGRATION_STANDARD.md`).
+  - Verified with 32 unit, offline wheelhouse real-`uv` integration, mock GitHub updater, and offscreen `pytest-qt` GUI tests.

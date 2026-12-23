@@ -1,0 +1,56 @@
+"""Desktop GUI entrypoint (`labenv-gui`) with Qt 6 High-DPI adaptation (125%-200% Windows)."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
+
+from labenv import APP_NAME, __version__
+from labenv.core.broker import LabEnvBroker
+from labenv.ui.theme.manager import ThemeManager
+from labenv.ui.views.main_window import MainWindow
+
+
+def configure_high_dpi() -> None:
+    """Configure crisp fractional High-DPI scaling (125%, 150%, 175%, 200%) prior to QApplication."""
+    if QApplication.instance() is None:
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="labenv-gui", description=f"{APP_NAME} Desktop GUI")
+    parser.add_argument("--version", action="version", version=f"labenv-gui {__version__}")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="Override LabEnv DATA_ROOT directory (or set LABENV_DATA_DIR).",
+    )
+    ns = parser.parse_args(list(argv) if argv is not None else None)
+
+    configure_high_dpi()
+    app = QApplication([sys.argv[0]])
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+
+    broker = LabEnvBroker(data_root=ns.data_dir)
+    theme_manager = ThemeManager(initial_mode=broker.settings.theme)
+    theme_manager.apply()
+
+    window = MainWindow(broker, theme_manager)
+    # Defensive last-resort cleanup on forced application quit.
+    app.aboutToQuit.connect(window.task_runner.cancel_all)
+    window.show()
+    return int(app.exec())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

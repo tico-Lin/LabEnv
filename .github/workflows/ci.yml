@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install minimal headless Qt runtime libraries (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libdbus-1-3 \
+            libegl1 \
+            libfontconfig1 \
+            libgl1 \
+            libxkbcommon0
+
+      - name: Verify Core & CLI without Qt installed (Zero-Qt Guarantee)
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv venv .venv-core --python ${{ matrix.python-version }}
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            CORE_PY=".venv-core/Scripts/python.exe"
+            CORE_CLI=".venv-core/Scripts/labenv.exe"
+          else
+            CORE_PY=".venv-core/bin/python"
+            CORE_CLI=".venv-core/bin/labenv"
+          fi
+          uv pip install --python "${CORE_PY}" -e . pytest
+          "${CORE_CLI}" --version
+          "${CORE_PY}" -m pytest -vv --ignore=tests/test_gui.py
+
+      - name: Run Full Test Suite including Offscreen PySide6 GUI Tests
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          uv venv .venv-full --python ${{ matrix.python-version }}
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            FULL_PY=".venv-full/Scripts/python.exe"
+            FULL_GUI=".venv-full/Scripts/labenv-gui.exe"
+          else
+            FULL_PY=".venv-full/bin/python"
+            FULL_GUI=".venv-full/bin/labenv-gui"
+          fi
+          uv pip install --python "${FULL_PY}" -e ".[gui,dev]"
+          "${FULL_GUI}" --version
+          "${FULL_PY}" -m pytest -vv

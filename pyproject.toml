@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "labenv"
+version = "0.1.0"
+description = "Lightweight, universal Python virtual environment and micro-app governor powered by uv."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+  "filelock>=3.13",
+  "packaging>=24.0",
+  "platformdirs>=4.0",
+]
+
+[project.optional-dependencies]
+gui = [
+  "PySide6-Essentials>=6.7",
+]
+net = [
+  "httpx>=0.27",
+  "truststore>=0.9",
+]
+dev = [
+  "pytest>=8.0",
+  "pytest-qt>=4.4",
+]
+
+[project.scripts]
+labenv = "labenv.cli:main"
+labenv-gui = "labenv.ui.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/labenv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
