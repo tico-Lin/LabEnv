@@ -353,3 +353,37 @@ def test_main_window_interactive_micro_app_launch_streams_to_terminal(
         timeout=5000,
     )
     qtbot.waitUntil(lambda: not win.task_runner.has_active_tasks(), timeout=5000)
+
+
+def test_live_language_switching_across_all_supported_locales(qtbot, tmp_path: Path) -> None:
+    """Switching win.lang_combo must retranslate every main widget immediately and persist."""
+    from labenv.core.i18n import SUPPORTED_LOCALES, load_locale_catalog
+
+    broker = LabEnvBroker(data_root=tmp_path / "data")
+    tm = ThemeManager(initial_mode="light")
+    tm.apply()
+    win = MainWindow(broker, tm)
+    qtbot.addWidget(win)
+    win.show()
+
+    for code in SUPPORTED_LOCALES:
+        idx = win.lang_combo.findData(code)
+        assert idx >= 0, f"Locale '{code}' missing from MainWindow.lang_combo"
+        win.lang_combo.setCurrentIndex(idx)
+
+        cat = load_locale_catalog(code)
+        assert win.language_manager.locale == code
+        assert broker.settings.language == code
+
+        assert win.nav_apps.text() == cat["nav.apps"]
+        assert win.nav_envs.text() == cat["nav.envs"]
+        assert win.nav_updates.text() == cat["nav.updates"]
+
+        assert win.apps_view.apps_table.horizontalHeaderItem(0).text() == cat["apps.col.app_id"]
+        assert win.envs_view.tabs.tabText(0) == cat["envs.tab.venv_pkgs"]
+        assert win.envs_view.tabs.tabText(1) == cat["envs.tab.claims"]
+        assert win.envs_view.tabs.tabText(2) == cat["envs.tab.host"]
+        assert win.updates_view.table.horizontalHeaderItem(0).text() == cat["updates.col.tier"]
+        assert win.terminal_drawer._clear_btn.text() == cat["terminal.clear"]
+        assert win.terminal_drawer._cancel_btn.text() == cat["terminal.cancel"]
+

@@ -5,6 +5,17 @@ All notable changes to **LabEnv** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Full Internal Internationalization (i18n)**:
+  - Zero-Qt pure-Python i18n engine (`labenv.core.i18n`) with 7 built-in JSON locale catalogs (`en`, `zh-TW`, `zh-CN`, `ja`, `ko`, `de`, `fr`), automatic Windows UI LCID and POSIX locale detection, `LABENV_LANG` override, and English fallback.
+  - Added `Settings.language` persistence, CLI `--lang` option (leaving `--json` keys stable in English), and `labenv-gui --lang`.
+  - Added Qt `LanguageManager` (`labenv.ui.i18n`), sidebar Language selector with vector `globe` SVG icon, CJK font fallback chain in QSS, and instant live `retranslate_ui()` across `MainWindow`, all views, dialogs, ViewModels, and `TerminalDrawer`.
+- **Multilingual Documentation**:
+  - Rewrote `README.md` in English as the primary introduction page with top language switcher links.
+  - Added localized introduction pages under `docs/` for Traditional Chinese (`README.zh-TW.md`), Simplified Chinese (`README.zh-CN.md`), Japanese (`README.ja.md`), Korean (`README.ko.md`), German (`README.de.md`), and French (`README.fr.md`).
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

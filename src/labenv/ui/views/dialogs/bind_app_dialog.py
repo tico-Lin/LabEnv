@@ -26,6 +26,7 @@ from labenv.core.errors import DuplicateAppError, ValidationError
 from labenv.core.manifest import discover_target
 from labenv.core.models import CwdPolicy, EnvRecord
 from labenv.core.validators import suggest_kebab_id, validate_kebab_id
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 
@@ -50,10 +51,12 @@ class BindAppDialog(QDialog):
         tokens: ThemeTokens,
         *,
         initial_path: Path | None = None,
+        i18n: LanguageManager | I18nCatalog | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Bind Micro-App")
+        self._i18n = coerce_i18n(i18n)
+        self.setWindowTitle(self._t("dialog.bind.title"))
         self.setMinimumWidth(520)
         self._tokens = tokens
         self._envs = envs
@@ -64,22 +67,22 @@ class BindAppDialog(QDialog):
         # Target path picker (supports both single .py file and folder)
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit()
-        self.path_edit.setPlaceholderText("Select a .py script (Tier 1) or micro-app folder (Tier 2/3)...")
+        self.path_edit.setPlaceholderText(self._t("dialog.bind.path_placeholder"))
         self.path_edit.textChanged.connect(self._on_path_changed)
         path_row.addWidget(self.path_edit, 1)
 
-        pick_file_btn = QPushButton("File...")
+        pick_file_btn = QPushButton(self._t("dialog.bind.file_btn"))
         pick_file_btn.setIcon(make_svg_icon("folder", tokens.text_secondary))
         pick_file_btn.clicked.connect(self._browse_file)
         path_row.addWidget(pick_file_btn)
 
-        pick_dir_btn = QPushButton("Folder...")
+        pick_dir_btn = QPushButton(self._t("dialog.bind.folder_btn"))
         pick_dir_btn.setIcon(make_svg_icon("folder", tokens.text_secondary))
         pick_dir_btn.clicked.connect(self._browse_folder)
         path_row.addWidget(pick_dir_btn)
         layout.addLayout(path_row)
 
-        self.tier_label = QLabel("Detected tier: -")
+        self.tier_label = QLabel(self._t("dialog.bind.tier_empty"))
         self.tier_label.setObjectName("MutedLabel")
         layout.addWidget(self.tier_label)
 
@@ -87,33 +90,33 @@ class BindAppDialog(QDialog):
         form.setSpacing(8)
 
         self.app_id_edit = QLineEdit()
-        self.app_id_edit.setPlaceholderText("kebab-case (e.g. xas-plotter)")
+        self.app_id_edit.setPlaceholderText(self._t("dialog.bind.app_id_placeholder"))
         self.app_id_edit.textChanged.connect(self._validate_form)
-        form.addRow("Logical App ID:", self.app_id_edit)
+        form.addRow(self._t("dialog.bind.app_id"), self.app_id_edit)
 
-        self.id_hint = QLabel("Immutable kebab-case ID (lowercase letters, digits, hyphens).")
+        self.id_hint = QLabel(self._t("dialog.bind.id_hint"))
         self.id_hint.setObjectName("MutedLabel")
         form.addRow("", self.id_hint)
 
         self.name_edit = QLineEdit()
-        form.addRow("Display Name:", self.name_edit)
+        form.addRow(self._t("dialog.bind.display_name"), self.name_edit)
 
         self.env_combo = QComboBox()
         for env in envs:
             self.env_combo.addItem(f"{env.env_id} (Python {env.python_version})", env.env_id)
-        form.addRow("Target Venv:", self.env_combo)
+        form.addRow(self._t("dialog.bind.target_venv"), self.env_combo)
 
         self.cwd_combo = QComboBox()
-        self.cwd_combo.addItem("Caller Working Directory (caller)", "caller")
-        self.cwd_combo.addItem("App Source Directory (app_root - legacy scripts)", "app_root")
-        form.addRow("CWD Policy:", self.cwd_combo)
+        self.cwd_combo.addItem(self._t("dialog.bind.cwd_caller"), "caller")
+        self.cwd_combo.addItem(self._t("dialog.bind.cwd_app_root"), "app_root")
+        form.addRow(self._t("dialog.bind.cwd_policy"), self.cwd_combo)
 
         self.deps_edit = QPlainTextEdit()
-        self.deps_edit.setPlaceholderText("Optional extra PEP 508 dependencies (one per line)")
+        self.deps_edit.setPlaceholderText(self._t("dialog.bind.extra_deps_placeholder"))
         self.deps_edit.setMaximumHeight(85)
-        form.addRow("Extra Deps:", self.deps_edit)
+        form.addRow(self._t("dialog.bind.extra_deps"), self.deps_edit)
 
-        self.sync_check = QCheckBox("Automatically transfer & conflict-check dependencies into target venv")
+        self.sync_check = QCheckBox(self._t("dialog.bind.sync_check"))
         self.sync_check.setChecked(True)
         form.addRow("", self.sync_check)
 
@@ -122,11 +125,11 @@ class BindAppDialog(QDialog):
         # Action buttons
         btns = QHBoxLayout()
         btns.addStretch(1)
-        cancel_btn = QPushButton("Cancel")
+        cancel_btn = QPushButton(self._t("common.cancel"))
         cancel_btn.clicked.connect(self.reject)
         btns.addWidget(cancel_btn)
 
-        self.ok_btn = QPushButton("Bind Micro-App")
+        self.ok_btn = QPushButton(self._t("dialog.bind.ok_btn"))
         self.ok_btn.setObjectName("PrimaryButton")
         self.ok_btn.setEnabled(False)
         self.ok_btn.clicked.connect(self.accept)
@@ -137,36 +140,55 @@ class BindAppDialog(QDialog):
             self.path_edit.setText(str(initial_path))
         self._validate_form()
 
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
+
     def _browse_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select Python Script", "", "Python Scripts (*.py)"
+            self,
+            self._t("dialog.bind.pick_file_title"),
+            "",
+            self._t("dialog.bind.pick_file_filter"),
         )
         if path:
             self.path_edit.setText(path)
 
     def _browse_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Select Micro-App Directory")
+        path = QFileDialog.getExistingDirectory(self, self._t("dialog.bind.pick_dir_title"))
         if path:
             self.path_edit.setText(path)
 
     def _on_path_changed(self, text: str) -> None:
         cleaned = text.strip()
         if not cleaned or not Path(cleaned).exists():
-            self.tier_label.setText("Detected tier: target path does not exist")
+            self.tier_label.setText(self._t("dialog.bind.tier_missing"))
             self._validate_form()
             return
         try:
             disc = discover_target(Path(cleaned))
         except Exception as exc:
-            self.tier_label.setText(f"Discovery note: {exc}")
+            self.tier_label.setText(self._t("dialog.bind.discovery_note", error=exc))
             self._validate_form()
             return
 
-        tier_names = {1: "Tier 1 (Minimum)", 2: "Tier 2 (Recommended)", 3: "Tier 3 (Optimal)"}
-        dep_summary = f"{len(disc.dependencies)} declared dep(s)" if disc.dependencies else "no declared deps"
+        tier_names = {
+            1: self._t("dialog.bind.tier_1"),
+            2: self._t("dialog.bind.tier_2"),
+            3: self._t("dialog.bind.tier_3"),
+        }
+        dep_summary = (
+            self._t("dialog.bind.deps_count", count=len(disc.dependencies))
+            if disc.dependencies
+            else self._t("dialog.bind.deps_none")
+        )
         self.tier_label.setText(
-            f"Detected: {tier_names.get(disc.integration_tier, 'Tier 1')} | "
-            f"entry={disc.entry_type}:{disc.entry_target} | {dep_summary}"
+            self._t(
+                "dialog.bind.detected",
+                tier=tier_names.get(disc.integration_tier, self._t("dialog.bind.tier_1")),
+                entry_type=disc.entry_type,
+                entry_target=disc.entry_target,
+                deps=dep_summary,
+            )
         )
         suggested = disc.app_id or suggest_kebab_id(disc.display_name)
         if not self.app_id_edit.text().strip() or disc.app_id:
@@ -184,12 +206,12 @@ class BindAppDialog(QDialog):
         id_raw = self.app_id_edit.text().strip()
         id_ok = False
         if not id_raw:
-            self.id_hint.setText("Enter a kebab-case logical app_id (e.g. xas-plotter).")
+            self.id_hint.setText(self._t("dialog.bind.id_hint_empty"))
         else:
             try:
                 validate_kebab_id(id_raw, field_name="app_id")
                 id_ok = True
-                self.id_hint.setText("Valid kebab-case logical ID.")
+                self.id_hint.setText(self._t("dialog.bind.id_hint_valid"))
             except ValidationError as exc:
                 self.id_hint.setText(str(exc))
         self.ok_btn.setEnabled(path_ok and env_ok and id_ok)
@@ -216,10 +238,13 @@ class DuplicateAppResolveDialog(QDialog):
         error: DuplicateAppError,
         incoming_path: Path,
         tokens: ThemeTokens,
+        *,
+        i18n: LanguageManager | I18nCatalog | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Duplicate Logical App ID Blocked")
+        self._i18n = coerce_i18n(i18n)
+        self.setWindowTitle(self._i18n.t("dialog.dup.title"))
         self.setMinimumWidth(480)
         self.relocate_chosen = False
 
@@ -233,19 +258,17 @@ class DuplicateAppResolveDialog(QDialog):
         icon_lbl = QLabel()
         icon_lbl.setPixmap(make_svg_icon("alert", tokens.warning).pixmap(22, 22))
         b_lay.addWidget(icon_lbl)
-        msg = QLabel(
-            f"Logical app_id '{error.app_id}' is already bound.\n"
-            "LabEnv blocks duplicate registration to preserve identity and user data."
-        )
+        msg = QLabel(self._i18n.t("dialog.dup.banner", app_id=error.app_id))
         msg.setWordWrap(True)
         b_lay.addWidget(msg, 1)
         layout.addWidget(banner)
 
         details = QLabel(
-            f"Existing bound root: {error.existing_root}\n"
-            f"Incoming target path: {incoming_path}\n\n"
-            "Choose 'Relocate Binding' if you moved/renamed this micro-app (keeps env, "
-            "claims, extensions, and app_data), or 'Keep Existing' to abort."
+            self._i18n.t(
+                "dialog.dup.details",
+                existing=error.existing_root,
+                incoming=incoming_path,
+            )
         )
         details.setWordWrap(True)
         details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -253,11 +276,11 @@ class DuplicateAppResolveDialog(QDialog):
 
         btns = QHBoxLayout()
         btns.addStretch(1)
-        keep_btn = QPushButton("Keep Existing")
+        keep_btn = QPushButton(self._i18n.t("dialog.dup.keep_btn"))
         keep_btn.clicked.connect(self.reject)
         btns.addWidget(keep_btn)
 
-        reloc_btn = QPushButton("Relocate Binding")
+        reloc_btn = QPushButton(self._i18n.t("dialog.dup.relocate_btn"))
         reloc_btn.setObjectName("PrimaryButton")
         reloc_btn.clicked.connect(self._choose_relocate)
         btns.addWidget(reloc_btn)

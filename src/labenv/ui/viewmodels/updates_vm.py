@@ -16,6 +16,7 @@ from labenv.core.models import (
     UpdateConsent,
     UpdateTargetType,
 )
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.viewmodels.task_runner import AsyncTaskRunner, TaskContext
 
 
@@ -42,12 +43,18 @@ class UpdatesViewModel(QObject):
         self,
         broker: LabEnvBroker,
         task_runner: AsyncTaskRunner,
+        *,
+        i18n: LanguageManager | I18nCatalog | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.broker = broker
         self.tasks = task_runner
+        self._i18n = coerce_i18n(i18n)
         self._last_checks: dict[tuple[UpdateTargetType, str], UpdateCheckResult] = {}
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
 
     def refresh_targets(self) -> list[UpdateTargetRow]:
         rows: list[UpdateTargetRow] = [
@@ -101,11 +108,20 @@ class UpdatesViewModel(QObject):
             self._last_checks[(res.target_type, res.target_id)] = res
             self.check_completed.emit(res)
             self.status_message.emit(
-                f"Checked {res.target_type}:{res.target_id} -> {res.status}."
+                self._t(
+                    "vm.status.checked_update",
+                    target_type=self._t(f"target_type.{res.target_type}"),
+                    target_id=res.target_id,
+                    status=self._t(f"update_status.{res.status}"),
+                )
             )
 
         return self.tasks.submit(
-            f"Check updates for {target_type}:{target_id}",
+            self._t(
+                "vm.task.check_update",
+                target_type=self._t(f"target_type.{target_type}"),
+                target_id=target_id,
+            ),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -145,7 +161,11 @@ class UpdatesViewModel(QObject):
             )
 
         return self.tasks.submit(
-            f"Download & verify {check.target_id} {check.latest_version or ''}",
+            self._t(
+                "vm.task.stage_update",
+                target_id=check.target_id,
+                version=check.latest_version or "",
+            ),
             _work,
             on_success=lambda proposal: self.proposal_ready.emit(proposal),
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -169,13 +189,22 @@ class UpdatesViewModel(QObject):
 
         def _on_ok(res: UpdateApplyResult) -> None:
             self.status_message.emit(
-                f"Updated {res.target_type}:{res.target_id} -> {res.new_version}."
+                self._t(
+                    "vm.status.updated",
+                    target_type=self._t(f"target_type.{res.target_type}"),
+                    target_id=res.target_id,
+                    version=res.new_version,
+                )
             )
             self.refresh_targets()
             self.update_applied.emit(res)
 
         return self.tasks.submit(
-            f"Apply update {proposal.target_id} -> {proposal.new_version}",
+            self._t(
+                "vm.task.apply_update",
+                target_id=proposal.target_id,
+                version=proposal.new_version,
+            ),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -183,7 +212,7 @@ class UpdatesViewModel(QObject):
 
     def discard_proposal(self, proposal: StagedUpdateProposal) -> None:
         self.broker.updater.discard_staged_update(proposal)
-        self.status_message.emit(f"Discarded staged update for '{proposal.target_id}'.")
+        self.status_message.emit(self._t("vm.status.discarded", target_id=proposal.target_id))
 
     def rollback_target(self, target_type: UpdateTargetType, target_id: str) -> str:
         def _work(_ctx: TaskContext):
@@ -191,13 +220,22 @@ class UpdatesViewModel(QObject):
 
         def _on_ok(res: UpdateApplyResult) -> None:
             self.status_message.emit(
-                f"Rolled back {res.target_type}:{res.target_id} -> {res.new_version}."
+                self._t(
+                    "vm.status.rolled_back",
+                    target_type=self._t(f"target_type.{res.target_type}"),
+                    target_id=res.target_id,
+                    version=res.new_version,
+                )
             )
             self.refresh_targets()
             self.update_applied.emit(res)
 
         return self.tasks.submit(
-            f"Rollback {target_type}:{target_id}",
+            self._t(
+                "vm.task.rollback_update",
+                target_type=self._t(f"target_type.{target_type}"),
+                target_id=target_id,
+            ),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -210,11 +248,11 @@ class UpdatesViewModel(QObject):
         def _on_ok(res) -> None:
             pruned, deferred, _warns = res
             self.status_message.emit(
-                f"Pruned {len(pruned)} old slot(s); deferred {len(deferred)} active slot(s)."
+                self._t("vm.status.pruned", pruned=len(pruned), deferred=len(deferred))
             )
 
         return self.tasks.submit(
-            f"Prune old slots for {target_id}",
+            self._t("vm.task.prune_slots", target_id=target_id),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),

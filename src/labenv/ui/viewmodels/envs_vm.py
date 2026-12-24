@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, Signal
 from labenv.core.broker import LabEnvBroker
 from labenv.core.errors import DependencyConflictError, VersionDriftConfirmationRequired
 from labenv.core.models import HostPythonInfo
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.viewmodels.task_runner import AsyncTaskRunner, TaskContext
 
 
@@ -30,11 +31,17 @@ class EnvsViewModel(QObject):
         self,
         broker: LabEnvBroker,
         task_runner: AsyncTaskRunner,
+        *,
+        i18n: LanguageManager | I18nCatalog | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.broker = broker
         self.tasks = task_runner
+        self._i18n = coerce_i18n(i18n)
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
 
     def refresh_envs(self) -> None:
         self.envs_changed.emit(self.broker.registry.list_environments())
@@ -57,12 +64,16 @@ class EnvsViewModel(QObject):
 
         def _on_ok(env_rec) -> None:
             self.status_message.emit(
-                f"Created isolated environment '{env_rec.env_id}' (Python {env_rec.python_version})."
+                self._t(
+                    "vm.status.created_env",
+                    env_id=env_rec.env_id,
+                    version=env_rec.python_version,
+                )
             )
             self.refresh_envs()
 
         return self.tasks.submit(
-            f"Create venv '{env_id}'",
+            self._t("vm.task.create_env", env_id=env_id),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -73,11 +84,11 @@ class EnvsViewModel(QObject):
             return self.broker.adopt_environment(env_id, venv_path, display_name=display_name)
 
         def _on_ok(env_rec) -> None:
-            self.status_message.emit(f"Adopted environment '{env_rec.env_id}'.")
+            self.status_message.emit(self._t("vm.status.adopted_env", env_id=env_rec.env_id))
             self.refresh_envs()
 
         return self.tasks.submit(
-            f"Adopt venv '{env_id}'",
+            self._t("vm.task.adopt_env", env_id=env_id),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -88,7 +99,7 @@ class EnvsViewModel(QObject):
             return self.broker.resolver.inspect_environment_packages(env_id)
 
         return self.tasks.submit(
-            f"Inspect packages in '{env_id}'",
+            self._t("vm.task.inspect_env_pkgs", env_id=env_id),
             _work,
             on_success=lambda pkgs: self.env_packages_loaded.emit(env_id, pkgs),
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -99,7 +110,7 @@ class EnvsViewModel(QObject):
             return self.broker.resolver.inspect_app_requirements(app_id)
 
         return self.tasks.submit(
-            f"Audit requirements for '{app_id}'",
+            self._t("vm.task.audit_claims", app_id=app_id),
             _work,
             on_success=lambda stats: self.app_claims_loaded.emit(app_id, stats),
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -110,7 +121,7 @@ class EnvsViewModel(QObject):
             return self.broker.resolver.inspect_host_pythons()
 
         return self.tasks.submit(
-            "Scan host Python interpreters (read-only)",
+            self._t("vm.task.scan_host"),
             _work,
             on_success=lambda items: self.host_pythons_loaded.emit(items),
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -121,7 +132,7 @@ class EnvsViewModel(QObject):
             return self.broker.resolver.inspect_host_packages(host_info)
 
         return self.tasks.submit(
-            f"Inspect host packages ({host_info.version})",
+            self._t("vm.task.inspect_host_pkgs", version=host_info.version),
             _work,
             on_success=lambda pkgs: self.host_packages_loaded.emit(str(host_info.path), pkgs),
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -145,10 +156,10 @@ class EnvsViewModel(QObject):
 
         def _on_ok(plan) -> None:
             if plan.is_noop:
-                self.status_message.emit(f"Environment '{env_id}' already satisfies all claims.")
+                self.status_message.emit(self._t("vm.status.env_noop", env_id=env_id))
             else:
                 self.status_message.emit(
-                    f"Synchronized '{env_id}' ({len(plan.changes)} package changes)."
+                    self._t("vm.status.env_synced", env_id=env_id, count=len(plan.changes))
                 )
             self.load_env_packages(env_id)
 
@@ -162,7 +173,7 @@ class EnvsViewModel(QObject):
                 self.error_occurred.emit(str(exc))
 
         return self.tasks.submit(
-            f"Sync dependencies for '{env_id}'",
+            self._t("vm.task.sync_env", env_id=env_id),
             _work,
             on_success=_on_ok,
             on_error=_on_err,

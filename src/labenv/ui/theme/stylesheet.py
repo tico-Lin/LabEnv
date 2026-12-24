@@ -11,7 +11,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
 QWidget {{
     background-color: {t.bg_canvas};
     color: {t.text_primary};
-    font-family: "Segoe UI", "Noto Sans TC", "Inter", sans-serif;
+    font-family: "Segoe UI", "Microsoft JhengHei UI", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans", sans-serif;
     font-size: 10pt;
 }}
 

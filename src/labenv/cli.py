@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -19,6 +20,7 @@ from labenv.core.errors import (
     LabEnvError,
     VersionDriftConfirmationRequired,
 )
+from labenv.core.i18n import LANG_ENV_VAR, SUPPORTED_LOCALES, I18nCatalog
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -32,6 +34,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Override LabEnv DATA_ROOT directory (or set LABENV_DATA_DIR).",
+    )
+    parser.add_argument(
+        "--lang",
+        choices=("system", *SUPPORTED_LOCALES),
+        default=None,
+        help="Display language (overrides LABENV_LANG and settings.json).",
     )
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
 
@@ -140,27 +148,38 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_cli_i18n(ns_lang: str | None, settings_lang: str | None = None) -> I18nCatalog:
+    env_lang = os.environ.get(LANG_ENV_VAR)
+    if ns_lang:
+        return I18nCatalog(ns_lang)
+    if env_lang and env_lang.strip():
+        return I18nCatalog(env_lang.strip())
+    if settings_lang:
+        return I18nCatalog(settings_lang)
+    return I18nCatalog("system")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     ns = parser.parse_args(list(argv) if argv is not None else None)
+    i18n = _resolve_cli_i18n(ns.lang)
 
     if ns.command == "ui":
         try:
             from labenv.ui.app import main as gui_main
-        except ImportError as exc:
-            print(
-                "ERROR: PySide6-Essentials is not installed. "
-                "Install the optional GUI extra with: uv pip install 'labenv[gui]'",
-                file=sys.stderr,
-            )
+        except ImportError:
+            print(i18n.t("cli.error.missing_gui"), file=sys.stderr)
             return 1
         gui_args: list[str] = []
         if ns.data_dir is not None:
             gui_args.extend(["--data-dir", str(ns.data_dir)])
+        if ns.lang is not None:
+            gui_args.extend(["--lang", ns.lang])
         return gui_main(gui_args)
 
     try:
         broker = LabEnvBroker(data_root=ns.data_dir)
+        i18n = _resolve_cli_i18n(ns.lang, broker.settings.language)
 
         if ns.command == "env":
             if ns.env_cmd == "create":
@@ -180,8 +199,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 else:
                     print(
-                        f"Created environment '{rec.env_id}' "
-                        f"(Python {rec.python_version}) at {rec.venv_path}"
+                        i18n.t(
+                            "cli.env.created",
+                            env_id=rec.env_id,
+                            version=rec.python_version,
+                            path=rec.venv_path,
+                        )
                     )
                 return 0
 
@@ -201,7 +224,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         )
                     )
                 else:
-                    print(f"Adopted environment '{rec.env_id}' at {rec.venv_path}")
+                    print(
+                        i18n.t("cli.env.adopted", env_id=rec.env_id, path=rec.venv_path)
+                    )
                 return 0
 
             if ns.env_cmd == "list":
@@ -277,14 +302,27 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 )
             else:
+                msg_key = "cli.app.bound" if created else "cli.app.reused"
                 print(
-                    f"{action} '{app.app_id}' (Tier {app.integration_tier}) -> env '{app.env_id}'"
+                    i18n.t(
+                        msg_key,
+                        app_id=app.app_id,
+                        tier=app.integration_tier,
+                        env_id=app.env_id,
+                    )
                 )
             return 0
 
         if ns.command == "relocate":
             app = broker.relocate_app(ns.app_id, ns.new_target)
-            print(f"Relocated '{app.app_id}' -> {app.install_root} ({app.entry_target})")
+            print(
+                i18n.t(
+                    "cli.app.relocated",
+                    app_id=app.app_id,
+                    root=app.install_root,
+                    entry=app.entry_target,
+                )
+            )
             return 0
 
         if ns.command == "list":
@@ -341,10 +379,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             else:
                 if plan.is_noop:
-                    print(f"Environment '{plan.env_id}' is already up to date.")
+                    print(i18n.t("cli.sync.up_to_date", env_id=plan.env_id))
                 else:
                     for c in plan.changes:
-                        print(f"[{c.action}] {c.name}: {c.old_version or '-'} -> {c.new_version or '-'}")
+                        print(f"[{i18n.t(f'action.{c.action}')}] {c.name}: {c.old_version or '-'} -> {c.new_version or '-'}")
             return 0
 
         if ns.command == "run":
@@ -406,7 +444,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 else:
                     print(
-                        f"[{res.status}] {res.target_type}:{res.target_id} "
+                        f"[{i18n.t(f'update_status.{res.status}')}] {res.target_type}:{res.target_id} "
                         f"{res.current_version or '-'} -> {res.latest_version or '-'} "
                         f"({res.message})"
                     )
@@ -415,8 +453,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             if ns.upd_cmd == "rollback":
                 rb = broker.updater.rollback_update(ns.target_type, ns.target_id)
                 print(
-                    f"Rolled back {rb.target_type}:{rb.target_id} -> "
-                    f"{rb.new_version} ({rb.active_slot})"
+                    i18n.t(
+                        "cli.update.rolled_back",
+                        target_type=rb.target_type,
+                        target_id=rb.target_id,
+                        version=rb.new_version,
+                        slot=rb.active_slot,
+                    )
                 )
                 return 0
 
@@ -424,22 +467,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pruned, deferred, warns = broker.updater.prune_old_slots(
                     ns.target_type, ns.target_id
                 )
-                print(f"Pruned {len(pruned)} slot(s); deferred {len(deferred)} active slot(s).")
+                print(i18n.t("cli.update.pruned", pruned=len(pruned), deferred=len(deferred)))
                 for w in warns:
-                    print(f"WARNING: {w}", file=sys.stderr)
+                    print(i18n.t("cli.warning.prefix", warning=w), file=sys.stderr)
                 return 0
 
         return 1
     except DependencyConflictError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(i18n.t("cli.error.prefix", error=exc), file=sys.stderr)
         if exc.solver_output:
             print(exc.solver_output, file=sys.stderr)
         return 2
     except VersionDriftConfirmationRequired as exc:
-        print(f"CONFIRMATION REQUIRED: {exc}", file=sys.stderr)
+        print(i18n.t("cli.error.confirm_required", error=exc), file=sys.stderr)
         return 3
     except LabEnvError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(i18n.t("cli.error.prefix", error=exc), file=sys.stderr)
         return 1
 
 

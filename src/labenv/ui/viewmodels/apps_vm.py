@@ -14,6 +14,7 @@ from labenv.core.errors import (
     VersionDriftConfirmationRequired,
 )
 from labenv.core.models import CwdPolicy
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.viewmodels.task_runner import AsyncTaskRunner, TaskContext
 
 
@@ -32,11 +33,17 @@ class AppsViewModel(QObject):
         self,
         broker: LabEnvBroker,
         task_runner: AsyncTaskRunner,
+        *,
+        i18n: LanguageManager | I18nCatalog | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.broker = broker
         self.tasks = task_runner
+        self._i18n = coerce_i18n(i18n)
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
 
     def refresh(self) -> None:
         apps = self.broker.registry.list_apps()
@@ -85,8 +92,8 @@ class AppsViewModel(QObject):
 
         def _on_ok(res) -> None:
             app_rec, created, _plan = res
-            verb = "Bound" if created else "Reused existing binding for"
-            self.status_message.emit(f"{verb} '{app_rec.app_id}' -> env '{app_rec.env_id}'.")
+            key = "vm.status.bound" if created else "vm.status.reused"
+            self.status_message.emit(self._t(key, app_id=app_rec.app_id, env_id=app_rec.env_id))
             self.refresh()
 
         def _on_err(exc: Exception) -> None:
@@ -101,7 +108,7 @@ class AppsViewModel(QObject):
                 self.error_occurred.emit(str(exc))
 
         return self.tasks.submit(
-            f"Bind micro-app ({app_id or target_path.name})",
+            self._t("vm.task.bind_app", name=app_id or target_path.name),
             _work,
             on_success=_on_ok,
             on_error=_on_err,
@@ -112,11 +119,13 @@ class AppsViewModel(QObject):
             return self.broker.relocate_app(app_id, new_target_path)
 
         def _on_ok(app_rec) -> None:
-            self.status_message.emit(f"Relocated '{app_rec.app_id}' -> {app_rec.install_root}")
+            self.status_message.emit(
+                self._t("vm.status.relocated", app_id=app_rec.app_id, path=app_rec.install_root)
+            )
             self.refresh()
 
         return self.tasks.submit(
-            f"Relocate '{app_id}'",
+            self._t("vm.task.relocate_app", app_id=app_id),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),
@@ -125,7 +134,7 @@ class AppsViewModel(QObject):
     def unbind_app(self, app_id: str) -> None:
         try:
             self.broker.registry.unbind_app(app_id)
-            self.status_message.emit(f"Unbound micro-app '{app_id}'.")
+            self.status_message.emit(self._t("vm.status.unbound", app_id=app_id))
             self.refresh()
         except Exception as exc:
             self.error_occurred.emit(str(exc))
@@ -151,7 +160,7 @@ class AppsViewModel(QObject):
         def _on_ok(res) -> None:
             ext_rec, _, _ = res
             self.status_message.emit(
-                f"Mounted extension '{ext_rec.ext_id}' into env '{ext_rec.env_id}'."
+                self._t("vm.status.mounted_ext", ext_id=ext_rec.ext_id, env_id=ext_rec.env_id)
             )
             self.refresh()
 
@@ -163,7 +172,7 @@ class AppsViewModel(QObject):
                 self.error_occurred.emit(str(exc))
 
         return self.tasks.submit(
-            f"Mount extension ({ext_dir.name})",
+            self._t("vm.task.mount_ext", name=ext_dir.name),
             _work,
             on_success=_on_ok,
             on_error=_on_err,
@@ -188,15 +197,19 @@ class AppsViewModel(QObject):
 
         def _on_ok(run_res) -> None:
             if run_res.cancelled:
-                self.status_message.emit(f"Cancelled '{app_id}'.")
+                self.status_message.emit(self._t("vm.status.cancelled_app", app_id=app_id))
             else:
                 self.status_message.emit(
-                    f"'{app_id}' exited with code {run_res.returncode} "
-                    f"({run_res.duration_seconds:.2f}s)."
+                    self._t(
+                        "vm.status.exited_app",
+                        app_id=app_id,
+                        code=run_res.returncode,
+                        duration=run_res.duration_seconds,
+                    )
                 )
 
         return self.tasks.submit(
-            f"Run '{app_id}'",
+            self._t("vm.task.run_app", app_id=app_id),
             _work,
             on_success=_on_ok,
             on_error=lambda e: self.error_occurred.emit(str(e)),

@@ -10,6 +10,7 @@ from typing import Any, Callable
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from labenv.core.process_runner import CancellationToken
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 
 
 @dataclass(frozen=True)
@@ -78,14 +79,24 @@ class AsyncTaskRunner(QObject):
     task_finished = Signal(str, bool, object)  # task_id, ok, result_or_exc
     active_tasks_changed = Signal(int)
 
-    def __init__(self, *, max_threads: int = 4, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        max_threads: int = 4,
+        i18n: LanguageManager | I18nCatalog | None = None,
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._i18n = coerce_i18n(i18n)
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(max(2, max_threads))
         self._lock = threading.Lock()
         self._active: dict[str, tuple[str, CancellationToken]] = {}
         self._callbacks: dict[str, tuple[Callable[[Any], None] | None, Callable[[Exception], None] | None]] = {}
         self._signals_refs: dict[str, _WorkerSignals] = {}
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
 
     def submit(
         self,
@@ -109,7 +120,7 @@ class AsyncTaskRunner(QObject):
 
         self.task_started.emit(task_id, title)
         self.active_tasks_changed.emit(count)
-        self.output_received.emit(task_id, "info", f"[TASK START] {title}\n")
+        self.output_received.emit(task_id, "info", self._t("terminal.task_start", title=title))
 
         runnable = _FunctionRunnable(task_id, title, fn, token, signals)
         self._pool.start(runnable)
@@ -127,9 +138,11 @@ class AsyncTaskRunner(QObject):
 
         title = meta[0] if meta else task_id
         if ok:
-            self.output_received.emit(task_id, "info", f"[TASK DONE] {title}\n")
+            self.output_received.emit(task_id, "info", self._t("terminal.task_done", title=title))
         else:
-            self.output_received.emit(task_id, "stderr", f"[TASK FAILED] {title}: {payload}\n")
+            self.output_received.emit(
+                task_id, "stderr", self._t("terminal.task_failed", title=title, error=payload)
+            )
 
         self.active_tasks_changed.emit(remaining)
         self.task_finished.emit(task_id, ok, payload)
@@ -158,7 +171,7 @@ class AsyncTaskRunner(QObject):
         if entry is None:
             return False
         title, token = entry
-        self.output_received.emit(task_id, "stderr", f"[CANCELLING] {title}...\n")
+        self.output_received.emit(task_id, "stderr", self._t("terminal.cancelling", title=title))
         token.cancel()
         return True
 
@@ -166,7 +179,7 @@ class AsyncTaskRunner(QObject):
         with self._lock:
             entries = list(self._active.items())
         for task_id, (title, token) in entries:
-            self.output_received.emit(task_id, "stderr", f"[CANCELLING] {title}...\n")
+            self.output_received.emit(task_id, "stderr", self._t("terminal.cancelling", title=title))
             token.cancel()
         return len(entries)
 

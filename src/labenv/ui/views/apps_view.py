@@ -27,6 +27,7 @@ from labenv.core.errors import (
     VersionDriftConfirmationRequired,
 )
 from labenv.core.models import AppRecord, ExtensionRecord
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 from labenv.ui.viewmodels.apps_vm import AppsViewModel
@@ -43,9 +44,7 @@ class _DropMountFrame(QFrame):
         self.setAcceptDrops(True)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 10)
-        self.label = QLabel(
-            "Drop a standalone .py script (Tier 1) or micro-app folder (Tier 2/3) here to bind without .venv"
-        )
+        self.label = QLabel()
         self.label.setObjectName("MutedLabel")
         self.label.setWordWrap(True)
         lay.addWidget(self.label, 1)
@@ -82,11 +81,14 @@ class AppsView(QWidget):
         self,
         vm: AppsViewModel,
         tokens: ThemeTokens,
+        *,
+        i18n: LanguageManager | I18nCatalog | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.vm = vm
         self._tokens = tokens
+        self._i18n = coerce_i18n(i18n)
         self._apps: list[AppRecord] = []
         self._extensions: list[ExtensionRecord] = []
 
@@ -96,27 +98,26 @@ class AppsView(QWidget):
 
         # Header & primary actions
         top = QHBoxLayout()
-        title = QLabel("Micro-Apps")
-        title.setObjectName("PageTitle")
-        top.addWidget(title)
+        self.title_lbl = QLabel()
+        self.title_lbl.setObjectName("PageTitle")
+        top.addWidget(self.title_lbl)
         top.addStretch(1)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Filter by app_id, name, or env...")
         self.search_edit.setMinimumWidth(220)
         self.search_edit.textChanged.connect(self._render_apps)
         top.addWidget(self.search_edit)
 
-        self.bind_btn = QPushButton("Bind Micro-App")
+        self.bind_btn = QPushButton()
         self.bind_btn.setObjectName("PrimaryButton")
         self.bind_btn.clicked.connect(lambda: self.open_bind_dialog())
         top.addWidget(self.bind_btn)
 
-        self.ext_btn = QPushButton("Mount Extension")
+        self.ext_btn = QPushButton()
         self.ext_btn.clicked.connect(self._mount_extension_dialog)
         top.addWidget(self.ext_btn)
 
-        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn = QPushButton()
         self.refresh_btn.clicked.connect(self.vm.refresh)
         top.addWidget(self.refresh_btn)
         root.addLayout(top)
@@ -128,9 +129,6 @@ class AppsView(QWidget):
 
         # Apps table
         self.apps_table = QTableWidget(0, 7)
-        self.apps_table.setHorizontalHeaderLabels(
-            ["App ID", "Display Name", "Tier", "Bound Venv", "Version", "CWD Policy", "Install Root"]
-        )
         self.apps_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.apps_table.horizontalHeader().setStretchLastSection(True)
         self.apps_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -142,18 +140,18 @@ class AppsView(QWidget):
 
         # Selected app action bar
         actions = QHBoxLayout()
-        self.launch_btn = QPushButton("Launch")
+        self.launch_btn = QPushButton()
         self.launch_btn.setObjectName("PrimaryButton")
         self.launch_btn.setEnabled(False)
         self.launch_btn.clicked.connect(self._launch_selected)
         actions.addWidget(self.launch_btn)
 
-        self.relocate_btn = QPushButton("Relocate Path")
+        self.relocate_btn = QPushButton()
         self.relocate_btn.setEnabled(False)
         self.relocate_btn.clicked.connect(self._relocate_selected)
         actions.addWidget(self.relocate_btn)
 
-        self.unbind_btn = QPushButton("Unbind")
+        self.unbind_btn = QPushButton()
         self.unbind_btn.setObjectName("DangerButton")
         self.unbind_btn.setEnabled(False)
         self.unbind_btn.clicked.connect(self._unbind_selected)
@@ -162,14 +160,11 @@ class AppsView(QWidget):
         root.addLayout(actions)
 
         # Extensions section
-        ext_lbl = QLabel("Mounted Extensions")
-        ext_lbl.setObjectName("SectionTitle")
-        root.addWidget(ext_lbl)
+        self.ext_lbl = QLabel()
+        self.ext_lbl.setObjectName("SectionTitle")
+        root.addWidget(self.ext_lbl)
 
         self.ext_table = QTableWidget(0, 5)
-        self.ext_table.setHorizontalHeaderLabels(
-            ["Extension ID", "Parent App", "Venv", "Version", "Enabled"]
-        )
         self.ext_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.ext_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.ext_table.setAlternatingRowColors(True)
@@ -183,6 +178,10 @@ class AppsView(QWidget):
         self.vm.drift_confirmation_needed.connect(self._on_drift_needed)
 
         self.apply_theme(tokens)
+        self.retranslate_ui()
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
 
     def apply_theme(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
@@ -199,6 +198,40 @@ class AppsView(QWidget):
         self.relocate_btn.setIconSize(sz)
         self.unbind_btn.setIcon(make_svg_icon("trash", tokens.danger))
         self.unbind_btn.setIconSize(sz)
+
+    def retranslate_ui(self) -> None:
+        self.title_lbl.setText(self._t("apps.title"))
+        self.search_edit.setPlaceholderText(self._t("apps.search_placeholder"))
+        self.bind_btn.setText(self._t("apps.bind_btn"))
+        self.ext_btn.setText(self._t("apps.mount_ext_btn"))
+        self.refresh_btn.setText(self._t("common.refresh"))
+        self.drop_zone.label.setText(self._t("apps.drop_hint"))
+        self.apps_table.setHorizontalHeaderLabels(
+            [
+                self._t("apps.col.app_id"),
+                self._t("apps.col.display_name"),
+                self._t("apps.col.tier"),
+                self._t("apps.col.bound_venv"),
+                self._t("apps.col.version"),
+                self._t("apps.col.cwd_policy"),
+                self._t("apps.col.install_root"),
+            ]
+        )
+        self.launch_btn.setText(self._t("apps.launch_btn"))
+        self.relocate_btn.setText(self._t("apps.relocate_btn"))
+        self.unbind_btn.setText(self._t("apps.unbind_btn"))
+        self.ext_lbl.setText(self._t("apps.extensions_title"))
+        self.ext_table.setHorizontalHeaderLabels(
+            [
+                self._t("apps.ext_col.id"),
+                self._t("apps.ext_col.parent"),
+                self._t("apps.ext_col.venv"),
+                self._t("apps.ext_col.version"),
+                self._t("apps.ext_col.enabled"),
+            ]
+        )
+        self._render_apps()
+        self._render_extensions()
 
     def _on_apps_changed(self, apps: list[AppRecord]) -> None:
         self._apps = apps
@@ -218,15 +251,21 @@ class AppsView(QWidget):
             or needle in a.display_name.lower()
             or needle in a.env_id.lower()
         ]
+        prev_app = self.selected_app_id()
         self.apps_table.setRowCount(len(filtered))
+        reselect_row = -1
         for row, app in enumerate(filtered):
             self.apps_table.setItem(row, 0, QTableWidgetItem(app.app_id))
             self.apps_table.setItem(row, 1, QTableWidgetItem(app.display_name))
-            self.apps_table.setItem(row, 2, QTableWidgetItem(f"Tier {app.integration_tier}"))
+            self.apps_table.setItem(row, 2, QTableWidgetItem(self._t("common.tier_label", tier=app.integration_tier)))
             self.apps_table.setItem(row, 3, QTableWidgetItem(app.env_id))
             self.apps_table.setItem(row, 4, QTableWidgetItem(app.installed_version or "-"))
             self.apps_table.setItem(row, 5, QTableWidgetItem(app.cwd_policy))
             self.apps_table.setItem(row, 6, QTableWidgetItem(str(app.install_root)))
+            if prev_app and app.app_id == prev_app:
+                reselect_row = row
+        if reselect_row >= 0:
+            self.apps_table.selectRow(reselect_row)
         self._on_selection_changed()
 
     def _render_extensions(self) -> None:
@@ -239,10 +278,14 @@ class AppsView(QWidget):
         self.ext_table.setRowCount(len(shown))
         for row, ext in enumerate(shown):
             self.ext_table.setItem(row, 0, QTableWidgetItem(ext.ext_id))
-            self.ext_table.setItem(row, 1, QTableWidgetItem(ext.parent_app_id or "manager"))
+            self.ext_table.setItem(
+                row, 1, QTableWidgetItem(ext.parent_app_id or self._t("apps.ext_parent_manager"))
+            )
             self.ext_table.setItem(row, 2, QTableWidgetItem(ext.env_id))
             self.ext_table.setItem(row, 3, QTableWidgetItem(ext.installed_version or "-"))
-            self.ext_table.setItem(row, 4, QTableWidgetItem("Yes" if ext.enabled else "No"))
+            self.ext_table.setItem(
+                row, 4, QTableWidgetItem(self._t("common.yes") if ext.enabled else self._t("common.no"))
+            )
 
     def selected_app_id(self) -> str | None:
         rows = self.apps_table.selectionModel().selectedRows()
@@ -263,11 +306,13 @@ class AppsView(QWidget):
         if not envs:
             QMessageBox.information(
                 self,
-                "No Virtual Environment",
-                "Create a centralized virtual environment in the Environments tab first.",
+                self._t("apps.no_env_title"),
+                self._t("apps.no_env_body"),
             )
             return
-        dlg = BindAppDialog(envs, self._tokens, initial_path=initial_path, parent=self)
+        dlg = BindAppDialog(
+            envs, self._tokens, initial_path=initial_path, i18n=self._i18n, parent=self
+        )
         if dlg.exec() == BindAppDialog.DialogCode.Accepted:
             req = dlg.build_request()
             self.vm.bind_target(
@@ -281,7 +326,7 @@ class AppsView(QWidget):
             )
 
     def _mount_extension_dialog(self) -> None:
-        ext_dir = QFileDialog.getExistingDirectory(self, "Select Extension Directory (labenv.ext.json)")
+        ext_dir = QFileDialog.getExistingDirectory(self, self._t("apps.pick_ext_title"))
         if ext_dir:
             self.vm.bind_extension(Path(ext_dir), sync_dependencies=True)
 
@@ -294,7 +339,9 @@ class AppsView(QWidget):
         app_id = self.selected_app_id()
         if not app_id:
             return
-        new_path = QFileDialog.getExistingDirectory(self, f"Select New Folder for '{app_id}'")
+        new_path = QFileDialog.getExistingDirectory(
+            self, self._t("apps.pick_relocate_title", app_id=app_id)
+        )
         if new_path:
             self.vm.relocate_app(app_id, Path(new_path))
 
@@ -304,25 +351,27 @@ class AppsView(QWidget):
             return
         ans = QMessageBox.question(
             self,
-            "Unbind Micro-App",
-            f"Unbind '{app_id}' from LabEnv? Source files and app_data will remain on disk.",
+            self._t("apps.unbind_title"),
+            self._t("apps.unbind_body", app_id=app_id),
         )
         if ans == QMessageBox.StandardButton.Yes:
             self.vm.unbind_app(app_id)
 
     def _on_duplicate_detected(self, err: DuplicateAppError, incoming_path: Path) -> None:
-        dlg = DuplicateAppResolveDialog(err, incoming_path, self._tokens, parent=self)
+        dlg = DuplicateAppResolveDialog(
+            err, incoming_path, self._tokens, i18n=self._i18n, parent=self
+        )
         if dlg.exec() == DuplicateAppResolveDialog.DialogCode.Accepted and dlg.relocate_chosen:
             self.vm.relocate_app(err.app_id, incoming_path)
 
     def _on_conflict_detected(self, err: DependencyConflictError, report: str) -> None:
-        dlg = ConflictDialog(err, report, self._tokens, parent=self)
+        dlg = ConflictDialog(err, report, self._tokens, i18n=self._i18n, parent=self)
         if dlg.exec() == ConflictDialog.DialogCode.Accepted and dlg.isolate_env_requested:
             self.isolate_env_requested.emit()
 
     def _on_drift_needed(
         self, err: VersionDriftConfirmationRequired, retry_kwargs: dict
     ) -> None:
-        dlg = VersionDriftDialog(err.plan, self._tokens, parent=self)
+        dlg = VersionDriftDialog(err.plan, self._tokens, i18n=self._i18n, parent=self)
         if dlg.exec() == VersionDriftDialog.DialogCode.Accepted:
             self.vm.bind_target(allow_drift=True, **retry_kwargs)

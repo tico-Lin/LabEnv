@@ -24,7 +24,9 @@ from PySide6.QtWidgets import (
 
 from labenv import APP_NAME, __version__
 from labenv.core.broker import LabEnvBroker
-from labenv.core.config import ThemeMode
+from labenv.core.config import LanguageMode, ThemeMode
+from labenv.core.i18n import LOCALE_AUTONYMS, SUPPORTED_LOCALES
+from labenv.ui.i18n import LanguageManager
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.manager import ThemeManager
 from labenv.ui.theme.tokens import ThemeTokens
@@ -41,30 +43,44 @@ ConfirmCloseCallback = Callable[[list[str]], bool]
 
 
 class MainWindow(QMainWindow):
-    """Primary desktop window orchestrating MVVM views, live themes, and safe shutdown."""
+    """Primary desktop window orchestrating MVVM views, live themes, live i18n, and safe shutdown."""
 
     def __init__(
         self,
         broker: LabEnvBroker,
         theme_manager: ThemeManager,
         *,
+        language_manager: LanguageManager | None = None,
         confirm_close_callback: ConfirmCloseCallback | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.broker = broker
         self.theme_manager = theme_manager
+        self.language_manager = (
+            language_manager
+            if language_manager is not None
+            else LanguageManager(initial_mode=broker.settings.language, parent=self)
+        )
         self._confirm_close_callback = confirm_close_callback
 
-        self.setWindowTitle(f"{APP_NAME} {__version__} - Python Environment & Micro-App Governor")
+        self.setWindowTitle(
+            self._t("app.window_title", name=APP_NAME, version=__version__)
+        )
         self.resize(1120, 740)
         self.setMinimumSize(860, 560)
 
         # Dedicated MVVM async runner + ViewModels
-        self.task_runner = AsyncTaskRunner(parent=self)
-        self.apps_vm = AppsViewModel(broker, self.task_runner, parent=self)
-        self.envs_vm = EnvsViewModel(broker, self.task_runner, parent=self)
-        self.updates_vm = UpdatesViewModel(broker, self.task_runner, parent=self)
+        self.task_runner = AsyncTaskRunner(i18n=self.language_manager, parent=self)
+        self.apps_vm = AppsViewModel(
+            broker, self.task_runner, i18n=self.language_manager, parent=self
+        )
+        self.envs_vm = EnvsViewModel(
+            broker, self.task_runner, i18n=self.language_manager, parent=self
+        )
+        self.updates_vm = UpdatesViewModel(
+            broker, self.task_runner, i18n=self.language_manager, parent=self
+        )
 
         # Main container
         central = QWidget()
@@ -86,22 +102,22 @@ class MainWindow(QMainWindow):
         brand.setObjectName("BrandTitle")
         sb_lay.addWidget(brand)
 
-        subtitle = QLabel(f"uv Governor v{__version__}")
-        subtitle.setObjectName("BrandSubtitle")
-        sb_lay.addWidget(subtitle)
+        self.subtitle_lbl = QLabel(self._t("app.brand_subtitle", version=__version__))
+        self.subtitle_lbl.setObjectName("BrandSubtitle")
+        sb_lay.addWidget(self.subtitle_lbl)
         sb_lay.addSpacing(12)
 
-        self.nav_apps = QPushButton("Micro-Apps")
+        self.nav_apps = QPushButton(self._t("nav.apps"))
         self.nav_apps.setObjectName("NavButton")
         self.nav_apps.clicked.connect(lambda: self.switch_page(0))
         sb_lay.addWidget(self.nav_apps)
 
-        self.nav_envs = QPushButton("Environments")
+        self.nav_envs = QPushButton(self._t("nav.envs"))
         self.nav_envs.setObjectName("NavButton")
         self.nav_envs.clicked.connect(lambda: self.switch_page(1))
         sb_lay.addWidget(self.nav_envs)
 
-        self.nav_updates = QPushButton("Updates")
+        self.nav_updates = QPushButton(self._t("nav.updates"))
         self.nav_updates.setObjectName("NavButton")
         self.nav_updates.clicked.connect(lambda: self.switch_page(2))
         sb_lay.addWidget(self.nav_updates)
@@ -110,19 +126,44 @@ class MainWindow(QMainWindow):
         sb_lay.addStretch(1)
 
         # Theme switcher (Light / Dark / Follow System)
-        theme_lbl = QLabel("Appearance")
-        theme_lbl.setObjectName("MutedLabel")
-        sb_lay.addWidget(theme_lbl)
+        self.theme_lbl = QLabel(self._t("theme.label"))
+        self.theme_lbl.setObjectName("MutedLabel")
+        sb_lay.addWidget(self.theme_lbl)
 
         self.theme_combo = QComboBox()
-        self.theme_combo.addItem("System", "system")
-        self.theme_combo.addItem("Light", "light")
-        self.theme_combo.addItem("Dark", "dark")
+        self.theme_combo.addItem(self._t("theme.system"), "system")
+        self.theme_combo.addItem(self._t("theme.light"), "light")
+        self.theme_combo.addItem(self._t("theme.dark"), "dark")
         initial_idx = self.theme_combo.findData(self.theme_manager.mode)
         if initial_idx >= 0:
             self.theme_combo.setCurrentIndex(initial_idx)
         self.theme_combo.currentIndexChanged.connect(self._on_theme_combo_changed)
         sb_lay.addWidget(self.theme_combo)
+
+        sb_lay.addSpacing(6)
+
+        # Language switcher (System Auto + 7 built-in locales)
+        lang_hdr = QHBoxLayout()
+        lang_hdr.setContentsMargins(0, 0, 0, 0)
+        lang_hdr.setSpacing(6)
+        self.lang_icon_lbl = QLabel()
+        self.lang_icon_lbl.setFixedSize(14, 14)
+        lang_hdr.addWidget(self.lang_icon_lbl)
+        self.lang_lbl = QLabel(self._t("lang.label"))
+        self.lang_lbl.setObjectName("MutedLabel")
+        lang_hdr.addWidget(self.lang_lbl)
+        lang_hdr.addStretch(1)
+        sb_lay.addLayout(lang_hdr)
+
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem(self._t("lang.system"), "system")
+        for code in SUPPORTED_LOCALES:
+            self.lang_combo.addItem(LOCALE_AUTONYMS[code], code)
+        initial_lang_idx = self.lang_combo.findData(self.language_manager.mode)
+        if initial_lang_idx >= 0:
+            self.lang_combo.setCurrentIndex(initial_lang_idx)
+        self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
+        sb_lay.addWidget(self.lang_combo)
 
         outer.addWidget(sidebar)
 
@@ -131,9 +172,9 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
 
         tokens = self.theme_manager.tokens
-        self.apps_view = AppsView(self.apps_vm, tokens)
-        self.envs_view = EnvsView(self.envs_vm, tokens)
-        self.updates_view = UpdatesView(self.updates_vm, tokens)
+        self.apps_view = AppsView(self.apps_vm, tokens, i18n=self.language_manager)
+        self.envs_view = EnvsView(self.envs_vm, tokens, i18n=self.language_manager)
+        self.updates_view = UpdatesView(self.updates_vm, tokens, i18n=self.language_manager)
 
         self.apps_view.isolate_env_requested.connect(self._jump_to_create_env)
 
@@ -142,7 +183,12 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.updates_view)
         splitter.addWidget(self.stack)
 
-        self.terminal_drawer = TerminalDrawer(tokens, flush_interval_ms=75, max_lines=5000)
+        self.terminal_drawer = TerminalDrawer(
+            tokens,
+            flush_interval_ms=75,
+            max_lines=5000,
+            i18n=self.language_manager,
+        )
         self.terminal_drawer.cancel_requested.connect(self.task_runner.cancel_all)
         splitter.addWidget(self.terminal_drawer)
         splitter.setStretchFactor(0, 4)
@@ -153,7 +199,7 @@ class MainWindow(QMainWindow):
         # Status bar
         status_bar = QStatusBar()
         self.setStatusBar(status_bar)
-        self.active_status_lbl = QLabel("Ready")
+        self.active_status_lbl = QLabel(self._t("status.ready"))
         status_bar.addPermanentWidget(self.active_status_lbl)
 
         # Wire async runner -> terminal drawer & status bar
@@ -169,8 +215,9 @@ class MainWindow(QMainWindow):
         self.updates_vm.update_applied.connect(lambda _r: self.apps_vm.refresh())
         self.envs_vm.envs_changed.connect(lambda _e: self.apps_vm.refresh())
 
-        # Live theme updates
+        # Live theme & language updates
         self.theme_manager.theme_changed.connect(self._on_theme_applied)
+        self.language_manager.language_changed.connect(lambda _loc: self.retranslate_ui())
         self._on_theme_applied(tokens)
         self.switch_page(0)
 
@@ -178,6 +225,9 @@ class MainWindow(QMainWindow):
         self.envs_vm.refresh_envs()
         self.apps_vm.refresh()
         self.updates_vm.refresh_targets()
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self.language_manager.t(key, **kwargs)
 
     def switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -211,6 +261,41 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _on_lang_combo_changed(self, _index: int) -> None:
+        mode: LanguageMode = str(self.lang_combo.currentData())  # type: ignore[assignment]
+        self.language_manager.apply(mode)
+        self.broker.settings.language = mode
+        try:
+            self.broker.settings.save(self.broker.paths.settings_json)
+        except Exception:
+            pass
+
+    def retranslate_ui(self) -> None:
+        """Retranslate all visible labels, navigation, selectors, and child views immediately."""
+        self.setWindowTitle(self._t("app.window_title", name=APP_NAME, version=__version__))
+        self.subtitle_lbl.setText(self._t("app.brand_subtitle", version=__version__))
+        self.nav_apps.setText(self._t("nav.apps"))
+        self.nav_envs.setText(self._t("nav.envs"))
+        self.nav_updates.setText(self._t("nav.updates"))
+
+        self.theme_lbl.setText(self._t("theme.label"))
+        self.theme_combo.blockSignals(True)
+        for idx, key in ((0, "theme.system"), (1, "theme.light"), (2, "theme.dark")):
+            self.theme_combo.setItemText(idx, self._t(key))
+        self.theme_combo.blockSignals(False)
+
+        self.lang_lbl.setText(self._t("lang.label"))
+        self.lang_combo.blockSignals(True)
+        self.lang_combo.setItemText(0, self._t("lang.system"))
+        self.lang_combo.blockSignals(False)
+
+        self._on_active_tasks_changed(self.task_runner.active_task_count())
+        self.apps_view.retranslate_ui()
+        self.envs_view.retranslate_ui()
+        self.updates_view.retranslate_ui()
+        self.terminal_drawer.retranslate_ui()
+        self.updates_vm.refresh_targets()
+
     def _on_theme_applied(self, tokens: ThemeTokens) -> None:
         sz = QSize(17, 17)
         nav_specs = [
@@ -223,6 +308,10 @@ class MainWindow(QMainWindow):
             btn.setIcon(make_svg_icon(icon_name, color))
             btn.setIconSize(sz)
 
+        self.lang_icon_lbl.setPixmap(
+            make_svg_icon("globe", tokens.text_secondary).pixmap(QSize(14, 14))
+        )
+
         self.apps_view.apply_theme(tokens)
         self.envs_view.apply_theme(tokens)
         self.updates_view.apply_theme(tokens)
@@ -230,20 +319,22 @@ class MainWindow(QMainWindow):
 
     def _on_active_tasks_changed(self, count: int) -> None:
         self.terminal_drawer.set_active_task_count(count)
-        self.active_status_lbl.setText(f"Active Tasks: {count}" if count > 0 else "Ready")
+        self.active_status_lbl.setText(
+            self._t("status.active_tasks", count=count) if count > 0 else self._t("status.ready")
+        )
 
     def _show_status(self, message: str) -> None:
         self.statusBar().showMessage(message, 6000)
 
     def _show_error(self, message: str) -> None:
-        self.statusBar().showMessage(f"Error: {message}", 8000)
+        self.statusBar().showMessage(self._t("status.error_prefix", message=message), 8000)
         self.terminal_drawer.append_output("ui", "stderr", f"[ERROR] {message}\n")
 
     def _collect_active_work_descriptions(self) -> list[str]:
         items = list(self.task_runner.active_task_titles())
         for app in self.broker.registry.list_apps():
             if self.broker.active_processes.is_app_running(app.app_id):
-                label = f"Running micro-app: {app.app_id}"
+                label = self._t("dialog.close.running_app", app_id=app.app_id)
                 if not any(app.app_id in t for t in items):
                     items.append(label)
         return items
@@ -254,11 +345,8 @@ class MainWindow(QMainWindow):
         listing = "\n".join(f"  - {item}" for item in active_items)
         ans = QMessageBox.warning(
             self,
-            "Active Tasks In Progress",
-            "The following background tasks or managed micro-apps are still running:\n\n"
-            f"{listing}\n\n"
-            "Closing LabEnv now will cancel these tasks and cleanly terminate their child "
-            "process trees. Continue closing?",
+            self._t("dialog.close.title"),
+            self._t("dialog.close.body", listing=listing),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

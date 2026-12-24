@@ -13,6 +13,8 @@ from PySide6.QtWidgets import QApplication
 
 from labenv import APP_NAME, __version__
 from labenv.core.broker import LabEnvBroker
+from labenv.core.i18n import SUPPORTED_LOCALES
+from labenv.ui.i18n import LanguageManager
 from labenv.ui.theme.manager import ThemeManager
 from labenv.ui.views.main_window import MainWindow
 
@@ -34,6 +36,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Override LabEnv DATA_ROOT directory (or set LABENV_DATA_DIR).",
     )
+    parser.add_argument(
+        "--lang",
+        choices=("system", *SUPPORTED_LOCALES),
+        default=None,
+        help="Override UI language (or set LABENV_LANG).",
+    )
     ns = parser.parse_args(list(argv) if argv is not None else None)
 
     configure_high_dpi()
@@ -45,7 +53,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     theme_manager = ThemeManager(initial_mode=broker.settings.theme)
     theme_manager.apply()
 
-    window = MainWindow(broker, theme_manager)
+    language_manager = LanguageManager(initial_mode=ns.lang or broker.settings.language)
+    language_manager.apply()
+
+    window = MainWindow(broker, theme_manager, language_manager=language_manager)
     # Defensive last-resort cleanup on forced application quit.
     app.aboutToQuit.connect(window.task_runner.cancel_all)
     window.show()

@@ -1,36 +1,49 @@
 # LabEnv
 
-**輕量、萬用、現代化且介面統一的 Python 虛擬環境與微程式（Micro-App）治理器**，以 [`uv`](https://docs.astral.sh/uv/) 作為底層極速求解與環境引擎，專為實驗室環境打造（Windows 第一優先，完整支援 Linux／macOS）。
+English | [繁體中文](docs/README.zh-TW.md) | [简体中文](docs/README.zh-CN.md) | [日本語](docs/README.ja.md) | [한국어](docs/README.ko.md) | [Deutsch](docs/README.de.md) | [Français](docs/README.fr.md)
+
+**A lightweight, universal, modern, and unified Python virtual environment and micro-app governor**, powered by [`uv`](https://docs.astral.sh/uv/) as its high-speed dependency and environment engine. Designed for research laboratories (Windows-first, with full Linux and macOS support).
 
 ---
 
-## 核心設計原則
+## Core Design Principles
 
-1. **環境集中治理與實體自我隔離**
-   - 所有受控虛擬環境集中存放於 `<DATA_ROOT>/envs/`，不需在每個小程式資料夾重複建立 `.venv`。
-   - 結構層強制禁止將管理器自身運行環境（`sys.prefix`、`sys.base_prefix` 或共用 `site-packages`）納管，且封鎖 `include-system-site-packages = true`。
-2. **隨處啟動與零系統污染（Env Broker）**
-   - 支援在任意工作目錄執行已授權的微程式（即使目標資料夾沒有 `.venv`），並可針對舊式純單檔腳本零改動綁定。
-   - 嚴禁污染宿主全域 `PATH` 與 `PYTHONHOME`；子行程主動清洗 `PYTHONHOME`、`PYTHONPATH`、`VIRTUAL_ENV`、`CONDA_*`、`PYTHONUSERBASE`，僅於子行程獨立記憶體空間前置目標環境執行路徑。
-3. **邏輯微程式綁定（不可變 kebab-case `app_id`）**
-   - SQLite（WAL 模式）以不可變的 kebab-case `app_id`（如 `xas-plotter`）為主鍵，不以單一檔案路徑或檔案雜湊綁定；改名、升級或搬移資料夾後透過 `relocate` 無痛延續綁定與資料，並從資料庫層阻擋重複綁定。
-4. **三層套件治理與依賴衝突硬阻斷**
-   - 統一盤點 **(1) 本機全域 Python（唯讀）**、**(2) 集中式虛擬環境套件（區分 `claimed` / `transitive` / `orphan`）** 與 **(3) 掛載微程式與擴充功能需求**。
-   - 任何安裝或依賴轉移前皆先將該環境下所有所有者（App／Extension／Manual）之 PEP 508 意圖聯集送入 `uv` dry-run 求解；發生衝突立即阻斷並回報歸屬，發生既有套件升／降版漂移須明確確認，絕不靜默覆蓋。
-5. **GitHub 三層受控更新（先詢問，後執行）**
-   - 涵蓋 **管理器本體**、**擴充功能** 與 **掛載微程式** 三層級，支援 `ETag` (`304 Not Modified`)、冷卻快取、`LABENV_GITHUB_TOKEN` 私倉認證與離線優雅降級（跨網域轉址剝離認證標頭、全流程零 Token 洩漏）。
-   - 嚴格執行「檢查版本 → 變更摘要與授權 → 沙盒下載與 `checksums.txt`（標準 GNU `sha256sum`）SHA-256 校驗 → Zip/Tar-Slip 防護 → 依賴預檢 dry-run → 最終授權確認 → 純指標 A/B 槽切換（零 symlink／NTFS Junction）→ Tier 3 健康檢查與自動回滾」。
+1. **Centralized Environment Governance & Physical Self-Isolation**
+   - All managed virtual environments live under `<DATA_ROOT>/envs/`, eliminating redundant `.venv` folders inside every micro-app directory.
+   - Structural guards prohibit LabEnv from managing or sharing `site-packages` with its own runtime (`sys.prefix`, `sys.base_prefix`, or overlapping `site-packages`), and block `include-system-site-packages = true`.
+2. **Launch Anywhere with Zero System Pollution (Env Broker)**
+   - Run authorized micro-apps from any working directory (even when the target folder has no `.venv`), and bind legacy single-file Python scripts with zero code modifications.
+   - Never mutates host global `PATH` or `PYTHONHOME`. Subprocesses explicitly scrub `PYTHONHOME`, `PYTHONPATH`, `VIRTUAL_ENV`, `CONDA_*`, and `PYTHONUSERBASE`, prepending the target environment executable path strictly in the child process environment.
+3. **Logical Micro-App Binding (Immutable kebab-case `app_id`)**
+   - SQLite (WAL mode) uses an immutable kebab-case `app_id` (e.g., `xas-plotter`) as the primary key instead of a single file path or hash. Renaming, upgrading, or moving folders continues seamlessly via `relocate`, with database-level duplicate-binding prevention.
+4. **Three-Tier Package Governance & Hard Conflict Blocking**
+   - Inventories **(1) Host global Python (read-only)**, **(2) Centralized virtual environment packages (`claimed` / `transitive` / `orphan`)**, and **(3) Mounted micro-app and extension requirements**.
+   - Every installation or dependency transfer runs a joint-claim PEP 508 `uv` dry-run solve first. Conflicts block immediately with owner provenance; upgrades or downgrades of existing packages require explicit confirmation and never silently overwrite.
+5. **Controlled Three-Tier GitHub Updates (Ask First, Execute After)**
+   - Covers the **Manager**, **Extensions**, and **Mounted Micro-Apps**, supporting `ETag` (`304 Not Modified`), cooldown caching, `LABENV_GITHUB_TOKEN` authentication for private repositories, and graceful offline degradation (stripping auth headers on cross-host redirects, zero token leaks in logs or database).
+   - Enforces the full pipeline: `Check Version -> Review Changelog & Consent -> Sandbox Download & checksums.txt (GNU sha256sum) Verification -> Zip/Tar-Slip Defense -> Dependency Dry-Run Pre-Check -> Final Consent -> Pure-Pointer A/B Slot Switch (zero symlinks / NTFS junctions) -> Tier 3 Healthcheck & Automatic Rollback`.
 
 ---
 
-## 安裝與快速開始
+## Internationalization (i18n)
 
-### 環境需求
+LabEnv includes full built-in localization across both the CLI and desktop GUI with zero external runtime dependencies and English fallback:
+
+- **Supported languages (7 + System Auto-Detect)**:
+  `en` (English), `zh-TW` (繁體中文), `zh-CN` (简体中文), `ja` (日本語), `ko` (한국어), `de` (Deutsch), `fr` (Français)
+- **Live GUI Switching**: Switch languages at any time from the sidebar Language selector (`settings.json` persists your choice); all views, tables, navigation labels, status bars, and dialogs retranslate immediately.
+- **CLI & Environment Variable**: Override language per command with `--lang <code>` (e.g., `labenv --lang zh-TW list` or `labenv-gui --lang ja`) or globally via `LABENV_LANG`. Machine-readable `--json` output keys remain stable in English across all locales.
+
+---
+
+## Installation & Quick Start
+
+### Requirements
 
 - Python `3.12+`
-- [`uv`](https://docs.astral.sh/uv/)（置於系統 `PATH` 或 `<DATA_ROOT>/bin/`）
+- [`uv`](https://docs.astral.sh/uv/) (on `PATH` or placed under `<DATA_ROOT>/bin/`)
 
-### 1. 極簡核心與 CLI 安裝（零 Qt 依賴）
+### 1. Minimal Core & CLI Installation (Zero Qt Dependencies)
 
 ```bash
 uv venv .venv --python 3.12
@@ -38,98 +51,105 @@ uv pip install --python .venv/bin/python -e .        # Linux / macOS
 # Windows: uv pip install --python .venv\Scripts\python.exe -e .
 ```
 
-### 2. 安裝可選桌面 GUI（`PySide6-Essentials`）
+### 2. Optional Desktop GUI (`PySide6-Essentials`)
 
 ```bash
 uv pip install --python .venv/bin/python -e ".[gui]"
 # Windows: uv pip install --python .venv\Scripts\python.exe -e ".[gui]"
 ```
 
-### 3. CLI 基本操作（零 Qt 啟動）
+### 3. Basic CLI Workflow (Zero-Qt Startup)
 
 ```bash
-# 建立集中式隔離虛擬環境
+# Create a centralized isolated virtual environment
 labenv env create science-py312 --python 3.12
 
-# 零修改綁定既有純單檔 Python 腳本（Tier 1）並自動轉移依賴
+# Bind an existing standalone Python script (Tier 1) with zero edits and sync dependencies
 labenv bind ./scripts/xas_legacy.py --env science-py312 --app-id xas-plotter --dep "numpy>=1.26,<2.3" --sync
 
-# 於電腦任意資料夾啟動（目標目錄無需 .venv）
+# Launch from any working directory (no .venv required in target folder)
 labenv run xas-plotter -- --input sample.dat
 
-# 盤點環境套件與執行依賴同步預檢
+# Inventory packages and run a dependency sync dry-run
 labenv env packages science-py312
 labenv sync science-py312 --dry-run
 
-# 檢查 GitHub 更新（僅檢查，未同意不寫入）與安全回滾
+# Check GitHub updates (read-only until approved) and perform safe rollback
 labenv update check app xas-plotter
 labenv update rollback app xas-plotter
+
+# Override display language on the fly
+labenv --lang ja list
 ```
 
-### 4. 啟動統一桌面 GUI
+### 4. Launch the Unified Desktop GUI
 
 ```bash
 labenv-gui
-# 或透過 CLI 延遲載入
+# Or lazy-load through the CLI
 labenv ui
 ```
 
-> **校園網路與私有 Repo 認證**：設定環境變數 `LABENV_GITHUB_TOKEN`（GitHub Personal Access Token）可將 GitHub API 配額由每小時 60 次提升至 5,000 次並存取私有 Repository；LabEnv 不會將 Token 寫入資料庫或日誌。
+> **Campus Networks & Private Repositories**: Set the `LABENV_GITHUB_TOKEN` environment variable (GitHub Personal Access Token) to raise the GitHub API rate limit from 60 to 5,000 requests/hour and access private repositories. LabEnv never writes tokens to the database or logs.
 
 ---
 
-## 架構總覽
+## Architecture Overview
 
 ```text
 labenv/
-├── pyproject.toml                   # 依賴分層（核心零 Qt；PySide6-Essentials 位於 [gui] extra）
-├── INTEGRATION_STANDARD.md          # 依附微程式三級校準規格書（Minimum / Recommended / Optimal）
+├── pyproject.toml                   # Layered dependencies (zero-Qt core; PySide6-Essentials in [gui] extra)
+├── INTEGRATION_STANDARD.md          # Three-tier calibration spec (Minimum / Recommended / Optimal)
+├── docs/                            # Localized introduction pages (zh-TW, zh-CN, ja, ko, de, fr)
 ├── scripts/
-│   └── self_update_helper.py        # 獨立於主行程的純指標自更與健康檢查失敗自動回滾助手
+│   └── self_update_helper.py        # Detached pure-pointer self-updater with healthcheck rollback
 ├── src/labenv/
-│   ├── cli.py                       # 零 Qt 極速 CLI Env Broker (`labenv`)
-│   ├── core/                        # 純 Python 核心層（嚴禁 import PySide6）
-│   │   ├── paths.py                 # Windows 長路徑 (\\?\) 與實體自我隔離守衛
-│   │   ├── config.py                # settings.json 與 Windows 鎖檔退避原子寫入
-│   │   ├── locks.py                 # OS 核心勸告鎖與逐槽位 ActiveProcessTracker
-│   │   ├── registry.py              # SQLite WAL 註冊表、防重複綁定與純指標 A/B 槽切換
-│   │   ├── manifest.py              # Tier 1–3 微程式與擴充清單掃描（支援 PEP 723）
-│   │   ├── process_runner.py        # 環境變數清洗、Windows Job Object / POSIX pgid 行程樹回收
-│   │   ├── uv_engine.py             # uv 封裝與 --dry-run JSON 差異解析
-│   │   ├── resolver.py              # 三層套件盤點、聯合求解衝突阻斷與漂移把關
-│   │   ├── updater.py               # GitHub 三層受控更新、SHA-256 校驗、Zip-Slip 防護與延後清理
-│   │   └── broker.py                # 高階 Env Broker 門面
-│   └── ui/                          # PySide6-Essentials MVVM 展示層
-│       ├── app.py                   # `labenv-gui` 入口與 Qt 6 PassThrough 高 DPI 適配
-│       ├── theme/                   # Light/Dark/System Design Tokens、QSS 與純向量 SVG 圖示引擎
-│       ├── viewmodels/              # QThreadPool 非同步任務佇列與 ViewModels
-│       ├── widgets/                 # 75ms 節流緩衝與上限行數保護之 TerminalDrawer
-│       └── views/                   # 主視窗（含 closeEvent 保護）、三大視圖與強制授權／衝突彈窗
-└── tests/                           # 單元、真實 uv 離線 wheel 整合與無頭 pytest-qt GUI 測試
+│   ├── cli.py                       # Fast zero-Qt CLI Env Broker (`labenv`)
+│   ├── core/                        # Pure-Python core layer (strictly forbids importing PySide6)
+│   │   ├── paths.py                 # Windows extended-length paths (\\?\) & physical self-isolation guard
+│   │   ├── config.py                # settings.json with Windows transient-lock retry atomic writes
+│   │   ├── i18n.py                  # Zero-Qt i18n engine (Windows LCID + POSIX detection, English fallback)
+│   │   ├── locales/                 # Packaged JSON catalogs (en, zh-TW, zh-CN, ja, ko, de, fr)
+│   │   ├── locks.py                 # OS advisory locks & per-slot ActiveProcessTracker
+│   │   ├── registry.py              # SQLite WAL registry, anti-duplicate binding & pure-pointer A/B slots
+│   │   ├── manifest.py              # Tier 1-3 micro-app & extension discovery (incl. PEP 723)
+│   │   ├── process_runner.py        # Env scrubbing, Windows Job Object / POSIX pgid tree cleanup
+│   │   ├── uv_engine.py             # uv wrapper & --dry-run JSON diff parser
+│   │   ├── resolver.py              # 3-tier inventory, joint-claim conflict blocker & drift guard
+│   │   ├── updater.py               # GitHub 3-tier controlled updater, SHA-256, Zip-Slip & deferred prune
+│   │   └── broker.py                # High-level Env Broker facade
+│   └── ui/                          # PySide6-Essentials MVVM presentation layer
+│       ├── app.py                   # `labenv-gui` entrypoint & Qt 6 PassThrough High-DPI scaling
+│       ├── i18n.py                  # Qt LanguageManager wrapping I18nCatalog for live retranslation
+│       ├── theme/                   # Light/Dark/System tokens, QSS (CJK fallback) & SVG icon engine
+│       ├── viewmodels/              # QThreadPool async task runner & ViewModels
+│       ├── widgets/                 # 75ms throttled & line-capped TerminalDrawer
+│       └── views/                   # MainWindow (closeEvent guard), 3 main views & consent/conflict dialogs
+└── tests/                           # Unit, offline wheelhouse real-uv integration, i18n & offscreen GUI tests
 ```
 
 ---
 
-## 開發依附微程式（三級校準標準）
+## Developing Attached Micro-Apps (Three-Tier Calibration Standard)
 
-若要讓實驗室現有腳本或新建工具掛載至 LabEnv 執行、轉移依賴與自動受控更新，請參閱完整規格書與逐項檢核表：
+To mount existing lab scripts or new tools onto LabEnv with dependency transfer and controlled updates, see the full specification and checklist:
 
-- **[INTEGRATION_STANDARD.md](INTEGRATION_STANDARD.md)**（涵蓋 Tier 1 零修改單檔門檻、Tier 2 標準化 `labenv.manifest.json` 與 `LABENV_APP_DATA_DIR` 隔離、Tier 3 `--labenv-healthcheck` 與 `checksums.txt` 最佳實踐）
+- **[INTEGRATION_STANDARD.md](INTEGRATION_STANDARD.md)** (covers Tier 1 zero-modification single-file threshold, Tier 2 standardized `labenv.manifest.json` and `LABENV_APP_DATA_DIR` isolation, and Tier 3 `--labenv-healthcheck` and `checksums.txt` best practices)
 
 ---
 
-## 測試執行
+## Running Tests
 
 ```bash
-# 安裝開發與 GUI 測試相依
+# Install dev and GUI test dependencies
 uv pip install -e ".[gui,dev]"
 
-# 執行全套測試（Linux 無頭環境請指定 QT_QPA_PLATFORM=offscreen）
+# Run the full test suite (set QT_QPA_PLATFORM=offscreen on headless Linux)
 QT_QPA_PLATFORM=offscreen pytest -vv
 ```
 
 ---
 
-## 授權條款
+## License
 
-本專案採用 **GNU General Public License v3.0 (GPL-3.0)** 授權，詳見 [LICENSE](LICENSE)。
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.

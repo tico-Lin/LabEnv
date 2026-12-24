@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 
@@ -30,6 +31,7 @@ class TerminalDrawer(QFrame):
         self,
         tokens: ThemeTokens,
         *,
+        i18n: LanguageManager | I18nCatalog | None = None,
         flush_interval_ms: int = 75,
         max_lines: int = 5000,
         parent: QWidget | None = None,
@@ -37,6 +39,8 @@ class TerminalDrawer(QFrame):
         super().__init__(parent)
         self.setObjectName("TerminalDrawer")
         self._tokens = tokens
+        self._i18n = coerce_i18n(i18n)
+        self._active_count = 0
         self._expanded = True
         self._buf_lock = threading.Lock()
         self._pending: deque[str] = deque()
@@ -50,27 +54,27 @@ class TerminalDrawer(QFrame):
         header = QHBoxLayout()
         header.setSpacing(8)
 
-        self._toggle_btn = QPushButton("Output Console")
+        self._toggle_btn = QPushButton()
         self._toggle_btn.setFlat(True)
         self._toggle_btn.clicked.connect(self.toggle_expanded)
         header.addWidget(self._toggle_btn)
 
-        self._status_label = QLabel("Idle")
+        self._status_label = QLabel()
         self._status_label.setObjectName("MutedLabel")
         header.addWidget(self._status_label)
         header.addStretch(1)
 
-        self._cancel_btn = QPushButton("Cancel Task")
+        self._cancel_btn = QPushButton()
         self._cancel_btn.setObjectName("DangerButton")
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self.cancel_requested.emit)
         header.addWidget(self._cancel_btn)
 
-        self._copy_btn = QPushButton("Copy")
+        self._copy_btn = QPushButton()
         self._copy_btn.clicked.connect(self.copy_all)
         header.addWidget(self._copy_btn)
 
-        self._clear_btn = QPushButton("Clear")
+        self._clear_btn = QPushButton()
         self._clear_btn.clicked.connect(self.clear)
         header.addWidget(self._clear_btn)
 
@@ -92,6 +96,10 @@ class TerminalDrawer(QFrame):
         self._flush_timer.start()
 
         self.apply_theme(tokens)
+        self.retranslate_ui()
+
+    def _t(self, key: str, **kwargs: object) -> str:
+        return self._i18n.t(key, **kwargs)
 
     @property
     def flush_count(self) -> int:
@@ -115,12 +123,20 @@ class TerminalDrawer(QFrame):
         self._clear_btn.setIcon(make_svg_icon("trash", tokens.text_secondary))
         self._clear_btn.setIconSize(icon_size)
 
+    def retranslate_ui(self) -> None:
+        self._toggle_btn.setText(self._t("terminal.title"))
+        self._cancel_btn.setText(self._t("terminal.cancel"))
+        self._copy_btn.setText(self._t("terminal.copy"))
+        self._clear_btn.setText(self._t("terminal.clear"))
+        self.set_active_task_count(self._active_count)
+
     def set_active_task_count(self, count: int) -> None:
+        self._active_count = count
         if count > 0:
-            self._status_label.setText(f"Running ({count} active)")
+            self._status_label.setText(self._t("terminal.running", count=count))
             self._cancel_btn.setEnabled(True)
         else:
-            self._status_label.setText("Idle")
+            self._status_label.setText(self._t("terminal.idle"))
             self._cancel_btn.setEnabled(False)
 
     def append_output(self, _task_id: str, stream: str, text: str) -> None:

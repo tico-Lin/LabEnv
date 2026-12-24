@@ -11,9 +11,13 @@ from pathlib import Path
 from typing import Literal
 
 from labenv.core.errors import ValidationError
+from labenv.core.i18n import VALID_LANGUAGE_MODES
 
 ThemeMode = Literal["system", "light", "dark"]
 VALID_THEMES = frozenset({"system", "light", "dark"})
+
+LanguageMode = Literal["system", "en", "zh-TW", "zh-CN", "ja", "ko", "de", "fr"]
+VALID_LANGUAGES = VALID_LANGUAGE_MODES
 
 
 def atomic_write_text(
@@ -59,6 +63,7 @@ class Settings:
 
     schema_version: int = 1
     theme: ThemeMode = "system"
+    language: LanguageMode = "system"
     default_python_version: str = "3.12"
     uv_binary_path: str | None = None
     pypi_index_url: str | None = None
@@ -72,6 +77,11 @@ class Settings:
             raise ValidationError(f"Unsupported settings schema_version: {self.schema_version}")
         if self.theme not in VALID_THEMES:
             raise ValidationError(f"Invalid theme '{self.theme}'. Expected system, light, or dark.")
+        if self.language not in VALID_LANGUAGES:
+            raise ValidationError(
+                f"Invalid language '{self.language}'. "
+                f"Expected one of: {', '.join(sorted(VALID_LANGUAGES))}."
+            )
         if self.update_check_cooldown_minutes < 5:
             raise ValidationError("update_check_cooldown_minutes must be >= 5.")
         if not (1 <= self.retain_rollback_versions <= 5):
