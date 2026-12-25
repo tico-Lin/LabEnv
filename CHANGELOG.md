@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet._
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-26
 
 ### Added
 - **Dependency-free bootstrap installers** (`installers/install.cmd`, `installers/install.sh`): 4-step flow (inventory, interactive setup with native Windows folder picker, isolated build with standalone `uv` and managed Python 3.12, generated uninstaller). SHA-256 verification against `checksums.txt`, `LABENV_INSTALL_VERSION`, local-wheel offline installs, optional no-console shortcuts and user `PATH` entry.
