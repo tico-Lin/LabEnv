@@ -41,7 +41,7 @@ def test_route_b_core_modules_zero_qt_imports() -> None:
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
-def test_launcher_report_gui_crash_writes_log_and_invokes_dialog(tmp_path: Path) -> None:
+def test_launcher_report_gui_crash_writes_log_and_invokes_dialog(tmp_path: Path, monkeypatch) -> None:
     seen: list[tuple[str, str]] = []
     log_path = launcher.report_gui_crash(
         tmp_path,
@@ -56,7 +56,9 @@ def test_launcher_report_gui_crash_writes_log_and_invokes_dialog(tmp_path: Path)
     assert len(seen) == 1
     assert "startup_error.log" in seen[0][1]
 
-    # launcher.main on an empty root returns 66 and writes crash log for gui mode
+    # launcher.main on an empty root returns 66 and writes crash log for gui mode.
+    # Avoid blocking on a real Win32 MessageBoxW on headless Windows CI runners.
+    monkeypatch.setattr(launcher, "_WIN", False)
     empty_root = tmp_path / "empty_root"
     empty_root.mkdir()
     rc = launcher.main(["--root", str(empty_root), "gui"])
