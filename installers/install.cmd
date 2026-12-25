@@ -200,10 +200,9 @@ rem ------------------------------------------------------------ Step 4: uninsta
 echo.
 echo == Step 4/4: Uninstaller ==
 if exist "!INSTALL_DIR!\uninstall.cmd" del "!INSTALL_DIR!\uninstall.cmd"
-for /f "usebackq delims=" %%L in (`findstr /b /c:"::UN::" "%~f0"`) do (
-  set "LN=%%L"
-  echo(!LN:~6!>>"!INSTALL_DIR!\uninstall.cmd"
-)
+"!PY!" -c "import pathlib, sys; ls=[l[6:] for l in pathlib.Path(sys.argv[1]).read_text(encoding='utf-8').splitlines() if l.startswith('::UN::')]; assert ls, 'no uninstaller template'; pathlib.Path(sys.argv[2]).write_bytes(('\r\n'.join(ls)+'\r\n').encode('utf-8'))" "%~f0" "!INSTALL_DIR!\uninstall.cmd"
+if errorlevel 1 (echo ERROR: could not write uninstall.cmd.& exit /b 1)
+if not exist "!INSTALL_DIR!\uninstall.cmd" (echo ERROR: uninstall.cmd missing.& exit /b 1)
 echo   wrote !INSTALL_DIR!\uninstall.cmd
 echo.
 echo Done. Run: "!INSTALL_DIR!\bin\labenv.cmd" --version
@@ -230,7 +229,7 @@ exit /b 0
 ::UN::  echo LabEnv is still running. Close it and run this uninstaller again.
 ::UN::  exit /b 1
 ::UN::)
-::UN::powershell -NoProfile -ExecutionPolicy Bypass -Command "$mf=$env:LE_DIR+'\install_manifest.txt'; if(Test-Path $mf){ Get-Content $mf | Where-Object { $_ } | ForEach-Object { if(Test-Path $_){ Remove-Item -Recurse -Force $_ -ErrorAction SilentlyContinue } } }; $b=$env:LE_DIR+'\bin'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p){ $parts=@($p.Split(';') | Where-Object { $_ -and $_ -ne $b }); [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }"
+::UN::powershell -NoProfile -ExecutionPolicy Bypass -Command "$mf=$env:LE_DIR+'\install_manifest.txt'; if(Test-Path $mf){ Get-Content $mf | Where-Object { $_ } | ForEach-Object { if(Test-Path $_){ Remove-Item -Recurse -Force $_ -ErrorAction SilentlyContinue } } }; $b=$env:LE_DIR+'\bin'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p -and ($p.Split(';') -contains $b)){ $parts=@($p.Split(';') | Where-Object { $_ -and $_ -ne $b }); [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }"
 ::UN::echo Shortcuts and the user PATH entry were removed.
 ::UN::set "KEEP=y"
 ::UN::if "%PURGE%"=="1" set "KEEP=n"
