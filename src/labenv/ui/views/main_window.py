@@ -162,9 +162,11 @@ class MainWindow(QMainWindow):
         self.lang_combo.addItem(self._t("lang.system"), "system")
         for code in SUPPORTED_LOCALES:
             self.lang_combo.addItem(LOCALE_AUTONYMS[code], code)
+        self._last_persisted_lang: str | None = broker.settings.language
         initial_lang_idx = self.lang_combo.findData(self.language_manager.mode)
         if initial_lang_idx >= 0:
             self.lang_combo.setCurrentIndex(initial_lang_idx)
+        self.lang_combo.activated.connect(self._on_lang_combo_changed)
         self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
         sb_lay.addWidget(self.lang_combo)
 
@@ -265,13 +267,18 @@ class MainWindow(QMainWindow):
             self.pro_mode_check.setChecked(advanced)
             self.pro_mode_check.blockSignals(False)
 
+    def _persist_settings(self) -> bool:
+        try:
+            self.broker.settings.save(self.broker.paths.settings_json)
+            return True
+        except Exception as exc:
+            self._show_error(self._t("lang.save_failed", error=exc))
+            return False
+
     def _on_pro_mode_toggled(self, checked: bool) -> None:
         mode: UiMode = "advanced" if checked else "simple"
         self.broker.settings.ui_mode = mode
-        try:
-            self.broker.settings.save(self.broker.paths.settings_json)
-        except Exception:
-            pass
+        self._persist_settings()
         self.apply_ui_mode(mode)
 
     def switch_page(self, index: int) -> None:
@@ -298,29 +305,34 @@ class MainWindow(QMainWindow):
         self.envs_view.open_create_env_dialog()
 
     def _on_theme_combo_changed(self, _index: int) -> None:
-        mode: ThemeMode = str(self.theme_combo.currentData())  # type: ignore[assignment]
+        raw = self.theme_combo.currentData()
+        if raw is None:
+            return
+        mode: ThemeMode = str(raw)  # type: ignore[assignment]
         self.theme_manager.apply(mode)
         self.broker.settings.theme = mode
-        try:
-            self.broker.settings.save(self.broker.paths.settings_json)
-        except Exception:
-            pass
+        self._persist_settings()
 
-    def _on_lang_combo_changed(self, _index: int) -> None:
-        mode: LanguageMode = str(self.lang_combo.currentData())  # type: ignore[assignment]
-        self.language_manager.apply(mode)
+    def _on_lang_combo_changed(self, index: int) -> None:
+        raw = self.lang_combo.itemData(index) if index >= 0 else None
+        if raw is None:
+            raw = self.lang_combo.currentData()
+        if raw is None:
+            return
+        mode: LanguageMode = str(raw)  # type: ignore[assignment]
+        if mode == self.language_manager.mode and self._last_persisted_lang == mode:
+            return
+        resolved = self.language_manager.apply(mode)
         self.broker.settings.language = mode
-        try:
-            self.broker.settings.save(self.broker.paths.settings_json)
-        except Exception:
-            pass
+        if self._persist_settings():
+            self._last_persisted_lang = mode
+            self._show_status(
+                self._t("lang.switched", language=LOCALE_AUTONYMS.get(resolved, resolved))
+            )
 
     def _on_offline_toggled(self, flag: bool) -> None:
         self.broker.set_offline_mode(flag, persist=False)
-        try:
-            self.broker.settings.save(self.broker.paths.settings_json)
-        except Exception:
-            pass
+        self._persist_settings()
         self._show_status(self._t("offline.status_on" if flag else "offline.status_off"))
         self.updates_vm.refresh_targets()
 

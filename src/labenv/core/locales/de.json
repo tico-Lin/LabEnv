@@ -380,5 +380,9 @@
   "std.apply_btn": "Gewählte Option anwenden",
   "std.applied": "Standardisierung angewendet: {path}.",
   "std.no_diff": "(Keine Änderungen)",
-  "std.unavail": "Wählen Sie zuerst ein gültiges .py-Skript aus."
+  "std.unavail": "Wählen Sie zuerst ein gültiges .py-Skript aus.",
+  "lang.switched": "Sprache auf {language} umgestellt.",
+  "lang.save_failed": "Einstellungen konnten nicht gespeichert werden: {error}",
+  "cwd_policy.caller": "Aufrufer-Verzeichnis",
+  "cwd_policy.app_root": "App-Ordner"
 }

@@ -380,5 +380,9 @@
   "std.apply_btn": "Apply Selected Option",
   "std.applied": "Applied standardization to {path}.",
   "std.no_diff": "(No changes)",
-  "std.unavail": "Select a valid .py script first to generate standardization proposals."
+  "std.unavail": "Select a valid .py script first to generate standardization proposals.",
+  "lang.switched": "Language switched to {language}.",
+  "lang.save_failed": "Failed to save settings: {error}",
+  "cwd_policy.caller": "Caller directory",
+  "cwd_policy.app_root": "App folder"
 }

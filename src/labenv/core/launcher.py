@@ -148,6 +148,65 @@ def report_gui_crash(
     return log_path
 
 
+def _launch_windows_gui(
+    cmd: list[str],
+    env: dict[str, str],
+    root: Path,
+    *,
+    probe_timeout: float = 1.0,
+    popen_fn=subprocess.Popen,
+    message_box_fn=None,
+) -> int:
+    """Spawn Windows GUI detached and briefly probe for immediate crash exits (e.g. missing DLL/Qt plugin)."""
+    stderr_log = root / "last_gui_stderr.log"
+    err_fh = None
+    stderr_target = subprocess.DEVNULL
+    try:
+        stderr_log.parent.mkdir(parents=True, exist_ok=True)
+        err_fh = stderr_log.open("wb")
+        stderr_target = err_fh
+    except OSError:
+        err_fh = None
+        stderr_target = subprocess.DEVNULL
+
+    try:
+        proc = popen_fn(
+            cmd,
+            env=env,
+            stderr=stderr_target,
+            creationflags=0x08000000 | 0x00000008,
+            close_fds=True,
+        )
+    finally:
+        if err_fh is not None:
+            try:
+                err_fh.close()
+            except OSError:
+                pass
+
+    try:
+        rc = proc.wait(timeout=probe_timeout)
+    except subprocess.TimeoutExpired:
+        return 0
+
+    if rc == 0:
+        return 0
+
+    captured = ""
+    try:
+        if stderr_log.is_file():
+            captured = stderr_log.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        captured = ""
+    report_gui_crash(
+        root,
+        f"LabEnv GUI exited immediately with code {rc}.",
+        detail=captured or None,
+        message_box_fn=message_box_fn,
+    )
+    return int(rc)
+
+
 def main(argv: list[str] | None = None) -> int:
     import traceback
 
@@ -175,8 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         env.update(extra)
         env["LABENV_DATA_DIR"] = str(root)
         if kind == "gui" and _WIN:
-            subprocess.Popen(cmd, env=env, creationflags=0x08000000 | 0x00000008, close_fds=True)
-            return 0
+            return _launch_windows_gui(cmd, env, root)
         if _WIN:
             return subprocess.call(cmd, env=env)
         os.execve(cmd[0], cmd, env)

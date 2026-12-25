@@ -32,12 +32,12 @@ def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
 def test_main_window_simple_and_pro_mode_persistence_and_i18n(qtbot, tmp_path: Path) -> None:
     win, broker = _window(qtbot, tmp_path)
 
-    # Defaults to Simple mode
+    # Defaults to Simple mode (package tabs STAY visible; only advanced/debug controls hidden)
     assert broker.settings.ui_mode == "simple"
     assert not win.pro_mode_check.isChecked()
     assert not win.offline_check.isVisible()
     assert not win.export_diag_btn.isVisible()
-    assert not win.envs_view.tabs.isVisible()
+    assert not win.envs_view.tabs.isHidden()
     assert not win.envs_view.merge_btn.isVisible()
     assert not win.apps_view.ext_table.isVisible()
     assert not win.updates_view.rollback_btn.isVisible()
@@ -68,6 +68,62 @@ def test_main_window_simple_and_pro_mode_persistence_and_i18n(qtbot, tmp_path: P
         assert win.pro_mode_check.text() == c["ui_mode.advanced_label"]
         assert win.envs_view.merge_btn.text() == c["envs.merge_btn"]
         assert win.envs_view.host_elevated_btn.text() == c["elevated.btn"]
+
+
+def test_qcombobox_qss_complete_for_light_and_dark_themes() -> None:
+    from labenv.ui.theme.stylesheet import build_stylesheet
+    from labenv.ui.theme.tokens import DARK_TOKENS
+
+    for tokens in (LIGHT_TOKENS, DARK_TOKENS):
+        qss = build_stylesheet(tokens)
+        assert "QComboBox::drop-down" in qss
+        assert "QComboBox::down-arrow" in qss
+        assert "QComboBox QAbstractItemView" in qss
+        assert "QComboBox QAbstractItemView::item" in qss
+
+
+def test_lang_combo_surfaces_save_failure_and_retranslates_cwd_policy(
+    qtbot, tmp_path: Path, monkeypatch
+) -> None:
+    win, broker = _window(qtbot, tmp_path)
+    broker.create_environment("e1")
+    script = tmp_path / "demo.py"
+    script.write_text("print('hi')\n", encoding="utf-8")
+    broker.bind_target(script, env_id="e1", app_id="demo-app", sync_dependencies=False)
+    win.apps_vm.refresh()
+    assert win.apps_view.apps_table.item(0, 5).text() == load_locale_catalog("en")["cwd_policy.caller"]
+
+    def _boom(_path):
+        raise PermissionError("read-only settings.json")
+
+    monkeypatch.setattr(broker.settings, "save", _boom)
+    zh_idx = win.lang_combo.findData("zh-TW")
+    win.lang_combo.setCurrentIndex(zh_idx)
+    win.lang_combo.activated.emit(zh_idx)
+
+    # UI still switches live AND save failure is surfaced visibly (never swallowed!)
+    assert win.language_manager.locale == "zh-TW"
+    assert win.apps_view.apps_table.item(0, 5).text() == load_locale_catalog("zh-TW")["cwd_policy.caller"]
+    assert "read-only settings.json" in win.statusBar().currentMessage()
+    win.terminal_drawer.flush_now()
+    assert "read-only settings.json" in win.terminal_drawer.console.toPlainText()
+
+
+def test_gui_initial_language_not_overridden_by_labenv_lang(monkeypatch) -> None:
+    from labenv.ui.app import resolve_gui_initial_language
+    from labenv.ui.i18n import LanguageManager
+
+    monkeypatch.setenv("LABENV_LANG", "fr")
+    # Explicit settings.language must win over residual LABENV_LANG
+    assert resolve_gui_initial_language(None, "zh-TW") == "zh-TW"
+    lm = LanguageManager(initial_mode=resolve_gui_initial_language(None, "zh-TW"))
+    assert lm.locale == "zh-TW"
+    # settings.language == "system" honors LABENV_LANG
+    lm_sys = LanguageManager(initial_mode=resolve_gui_initial_language(None, "system"))
+    assert lm_sys.locale == "fr"
+    # Explicit CLI --lang overrides settings.language
+    assert resolve_gui_initial_language("ja", "zh-TW") == "ja"
+
 
 
 def test_bind_app_dialog_empty_envs_group_preview_and_ast_advisor(qtbot, tmp_path: Path) -> None:

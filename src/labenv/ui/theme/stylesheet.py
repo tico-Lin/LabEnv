@@ -167,6 +167,62 @@ QLineEdit, QComboBox, QPlainTextEdit, QTextEdit, QSpinBox {{
     padding: 5px 8px;
 }}
 
+QComboBox {{
+    padding: 5px 26px 5px 8px;
+    min-height: 20px;
+}}
+
+QComboBox:hover {{
+    border-color: {t.accent};
+}}
+
+QComboBox:disabled {{
+    color: {t.text_muted};
+    background-color: {t.bg_canvas};
+    border-color: {t.border_subtle};
+}}
+
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 22px;
+    border-left: 1px solid {t.border_subtle};
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+    background-color: transparent;
+}}
+
+QComboBox::down-arrow {{
+    width: 0px;
+    height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid {t.text_secondary};
+}}
+
+QComboBox QAbstractItemView {{
+    background-color: {t.bg_surface};
+    color: {t.text_primary};
+    border: 1px solid {t.border_strong};
+    border-radius: 6px;
+    padding: 3px;
+    outline: 0px;
+    selection-background-color: {t.accent_soft};
+    selection-color: {t.accent};
+}}
+
+QComboBox QAbstractItemView::item {{
+    min-height: 24px;
+    padding: 4px 8px;
+    border-radius: 4px;
+}}
+
+QComboBox QAbstractItemView::item:hover,
+QComboBox QAbstractItemView::item:selected {{
+    background-color: {t.accent_soft};
+    color: {t.accent};
+}}
+
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{
     border: 1.5px solid {t.accent};
 }}

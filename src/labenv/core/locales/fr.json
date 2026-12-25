@@ -380,5 +380,9 @@
   "std.apply_btn": "Appliquer l'option choisie",
   "std.applied": "Standardisation appliquée : {path}.",
   "std.no_diff": "(Aucun changement)",
-  "std.unavail": "Sélectionnez d'abord un script .py valide."
+  "std.unavail": "Sélectionnez d'abord un script .py valide.",
+  "lang.switched": "Langue changée en {language}.",
+  "lang.save_failed": "Échec de l'enregistrement des paramètres : {error}",
+  "cwd_policy.caller": "Répertoire appelant",
+  "cwd_policy.app_root": "Dossier de l'app"
 }

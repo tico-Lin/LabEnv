@@ -260,7 +260,7 @@ class AppsView(QWidget):
             self.apps_table.setItem(row, 2, QTableWidgetItem(self._t("common.tier_label", tier=app.integration_tier)))
             self.apps_table.setItem(row, 3, QTableWidgetItem(app.env_id))
             self.apps_table.setItem(row, 4, QTableWidgetItem(app.installed_version or "-"))
-            self.apps_table.setItem(row, 5, QTableWidgetItem(app.cwd_policy))
+            self.apps_table.setItem(row, 5, QTableWidgetItem(self._t(f"cwd_policy.{app.cwd_policy}")))
             self.apps_table.setItem(row, 6, QTableWidgetItem(str(app.install_root)))
             if prev_app and app.app_id == prev_app:
                 reselect_row = row

@@ -101,12 +101,108 @@ def test_install_cmd_winforms_wizard_contract() -> None:
     data = json.loads(base64.b64decode(b64).decode("utf-8"))
     assert set(data.keys()) == set(SUPPORTED_LOCALES)
     ref_keys = set(data["en"].keys())
-    assert "lang_name" in ref_keys
+    assert {"lang_name", "source_github", "source_wheel", "done_ok_ver"} <= ref_keys
     for lang, mapping in data.items():
         assert set(mapping.keys()) == ref_keys, f"key mismatch in {lang}"
         for k, v in mapping.items():
             assert isinstance(v, str) and v.strip(), f"{lang}:{k} empty"
             assert not EMOJI_RE.search(v), f"{lang}:{k} contains emoji"
+
+
+def test_launcher_windows_gui_quick_exit_detection(tmp_path: Path) -> None:
+    seen: list[tuple[str, str]] = []
+
+    class _FakeProc:
+        def __init__(self, rc: int | None) -> None:
+            self._rc = rc
+
+        def wait(self, timeout: float = 1.0) -> int:
+            if self._rc is None:
+                raise subprocess.TimeoutExpired(cmd=["gui"], timeout=timeout)
+            return self._rc
+
+    # 1. Immediate non-zero exit writes crash log + stderr details and calls message_box_fn
+    def _popen_crash(_cmd, *, env, stderr, creationflags, close_fds):
+        if stderr not in (None, subprocess.DEVNULL):
+            stderr.write(b"missing Qt platform plugin\n")
+            stderr.flush()
+        return _FakeProc(3)
+
+    rc = launcher._launch_windows_gui(
+        ["pythonw.exe", "launcher.py", "gui"],
+        {},
+        tmp_path / "crash",
+        probe_timeout=0.05,
+        popen_fn=_popen_crash,
+        message_box_fn=lambda t, b: seen.append((t, b)),
+    )
+    assert rc == 3
+    assert len(seen) == 1
+    log_txt = (tmp_path / "crash" / "startup_error.log").read_text(encoding="utf-8")
+    assert "code 3" in log_txt and "missing Qt platform plugin" in log_txt
+
+    # 2. Still running past probe_timeout -> returns 0 with no crash log
+    rc_run = launcher._launch_windows_gui(
+        ["pythonw.exe", "launcher.py", "gui"],
+        {},
+        tmp_path / "running",
+        probe_timeout=0.05,
+        popen_fn=lambda *a, **kw: _FakeProc(None),
+        message_box_fn=lambda t, b: seen.append((t, b)),
+    )
+    assert rc_run == 0
+    assert not (tmp_path / "running" / "startup_error.log").exists()
+
+    # 3. Clean exit 0 -> returns 0 with no crash log
+    rc_ok = launcher._launch_windows_gui(
+        ["pythonw.exe", "launcher.py", "gui"],
+        {},
+        tmp_path / "ok",
+        probe_timeout=0.05,
+        popen_fn=lambda *a, **kw: _FakeProc(0),
+        message_box_fn=lambda t, b: seen.append((t, b)),
+    )
+    assert rc_ok == 0
+    assert not (tmp_path / "ok" / "startup_error.log").exists()
+
+
+def test_resolver_inspect_host_pythons_uses_scanner(tmp_path: Path, monkeypatch) -> None:
+    from labenv.core import scanner
+
+    fake_py = tmp_path / "py312" / "python.exe"
+    fake_py.parent.mkdir(parents=True)
+    fake_py.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(
+        scanner,
+        "discover_system_pythons",
+        lambda: [
+            scanner.ScannedEnv(
+                path=str(fake_py.parent),
+                python_version="3.12.9",
+                disk_bytes=0,
+                broken=False,
+                kind="system_python",
+                source="winreg_pep514",
+                executable=str(fake_py),
+            ),
+            scanner.ScannedEnv(
+                path=str(tmp_path / "broken"),
+                python_version="3.11.0",
+                disk_bytes=0,
+                broken=True,
+                kind="system_python",
+                source="fixed_path",
+                executable=None,
+            ),
+        ],
+    )
+    broker = LabEnvBroker(data_root=tmp_path / "data")
+    items = broker.resolver.inspect_host_pythons()
+    assert len(items) == 1
+    assert items[0].version == "3.12.9"
+    assert items[0].path == fake_py
+    assert items[0].key == "winreg_pep514:3.12.9"
 
 
 def test_elevated_build_command_and_injection_guards(tmp_path: Path) -> None:

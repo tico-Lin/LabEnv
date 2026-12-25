@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Iterable, Sequence
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
+from labenv.core import scanner
 from labenv.core.errors import DependencyConflictError, VersionDriftConfirmationRequired
 from labenv.core.locks import ResourceLockManager
 from labenv.core.models import (
@@ -44,12 +46,57 @@ class PackageResolver:
     # ------------------------------------------------------------------
 
     def inspect_host_pythons(self) -> list[HostPythonInfo]:
-        """List discovered global/host Python interpreters without modifying them."""
-        return self.uv.list_installed_pythons()
+        """List discovered global/host Python interpreters via scanner (no PATH dependency)."""
+        discovered = scanner.discover_system_pythons()
+        results: list[HostPythonInfo] = []
+        for item in discovered:
+            if item.broken or not item.executable:
+                continue
+            ver = item.python_version or "unknown"
+            results.append(
+                HostPythonInfo(
+                    key=f"{item.source}:{ver}",
+                    version=ver,
+                    path=Path(item.executable),
+                    implementation="cpython",
+                    is_managed_by_uv=("uv" in str(item.path).lower()),
+                )
+            )
+        return results
 
     def inspect_host_packages(self, host_python: HostPythonInfo) -> list[InstalledPackage]:
         """Read-only inventory of packages installed in a host/global Python interpreter."""
-        return self.uv.list_packages(host_python.path)
+        try:
+            return self.uv.list_packages(host_python.path)
+        except Exception:
+            py_root = (
+                host_python.path.parent.parent
+                if host_python.path.parent.name in ("bin", "Scripts")
+                else host_python.path.parent
+            )
+            scanned = scanner.ScannedEnv(
+                path=str(py_root),
+                python_version=host_python.version,
+                disk_bytes=0,
+                broken=False,
+                kind="system_python",
+                executable=str(host_python.path),
+            )
+            pkgs: list[InstalledPackage] = []
+            for rec in scanner.list_packages_direct(scanned):
+                name = str(rec.get("name") or "")
+                if not name:
+                    continue
+                pkgs.append(
+                    InstalledPackage(
+                        name=name,
+                        normalized_name=canonicalize_name(name),
+                        version=str(rec.get("version") or ""),
+                        role="orphan",
+                        claimed_by=(),
+                    )
+                )
+            return pkgs
 
     # ------------------------------------------------------------------
     # Tier 2: Managed Virtual Environment Package Inventory

@@ -380,5 +380,9 @@
   "std.apply_btn": "套用所選方案",
   "std.applied": "已套用標準化：{path}。",
   "std.no_diff": "（無變更）",
-  "std.unavail": "請先選取有效的 .py 腳本以產生標準化建議。"
+  "std.unavail": "請先選取有效的 .py 腳本以產生標準化建議。",
+  "lang.switched": "介面語言已切換為 {language}。",
+  "lang.save_failed": "儲存設定失敗：{error}",
+  "cwd_policy.caller": "呼叫端目錄",
+  "cwd_policy.app_root": "程式資料夾"
 }

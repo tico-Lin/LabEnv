@@ -380,5 +380,9 @@
   "std.apply_btn": "应用所选方案",
   "std.applied": "已应用标准化：{path}。",
   "std.no_diff": "（无变更）",
-  "std.unavail": "请先选择有效的 .py 脚本以生成标准化建议。"
+  "std.unavail": "请先选择有效的 .py 脚本以生成标准化建议。",
+  "lang.switched": "界面语言已切换为 {language}。",
+  "lang.save_failed": "保存设置失败：{error}",
+  "cwd_policy.caller": "调用端目录",
+  "cwd_policy.app_root": "程序文件夹"
 }

@@ -27,6 +27,13 @@ def configure_high_dpi() -> None:
         )
 
 
+def resolve_gui_initial_language(cli_lang: str | None, settings_language: str) -> str:
+    """Resolve GUI startup language mode: --lang > explicit settings.language > system (LABENV_LANG)."""
+    if cli_lang:
+        return cli_lang
+    return settings_language or "system"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="labenv-gui", description=f"{APP_NAME} Desktop GUI")
     parser.add_argument("--version", action="version", version=f"labenv-gui {__version__}")
@@ -54,7 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         theme_manager = ThemeManager(initial_mode=broker.settings.theme)
         theme_manager.apply()
 
-        language_manager = LanguageManager(initial_mode=ns.lang or broker.settings.language)
+        initial_lang = resolve_gui_initial_language(ns.lang, broker.settings.language)
+        language_manager = LanguageManager(initial_mode=initial_lang)
         language_manager.apply()
 
         window = MainWindow(broker, theme_manager, language_manager=language_manager)

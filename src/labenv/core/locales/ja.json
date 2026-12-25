@@ -380,5 +380,9 @@
   "std.apply_btn": "選択した案を適用",
   "std.applied": "標準化を適用しました：{path}。",
   "std.no_diff": "（変更なし）",
-  "std.unavail": "先に有効な .py スクリプトを選択してください。"
+  "std.unavail": "先に有効な .py スクリプトを選択してください。",
+  "lang.switched": "表示言語を {language} に切り替えました。",
+  "lang.save_failed": "設定の保存に失敗しました：{error}",
+  "cwd_policy.caller": "呼び出し元ディレクトリ",
+  "cwd_policy.app_root": "アプリフォルダ"
 }

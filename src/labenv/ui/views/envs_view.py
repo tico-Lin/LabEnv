@@ -268,7 +268,8 @@ class EnvsView(QWidget):
             self._scan_dialog.apply_theme(tokens)
 
     def set_advanced_mode(self, enabled: bool) -> None:
-        self.tabs.setVisible(enabled)
+        # Keep package tabs visible in Simple mode so users can inspect installed packages directly.
+        self.tabs.setVisible(True)
         self.merge_btn.setVisible(enabled)
         self.envs_table.setColumnHidden(3, not enabled)
 
