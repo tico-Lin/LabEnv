@@ -72,7 +72,7 @@ jobs:
           fi
           uv pip install --python "${CORE_PY}" -e . pytest
           "${CORE_CLI}" --version
-          "${CORE_PY}" -m pytest -vv --ignore=tests/test_gui.py --ignore=tests/test_gui_v020.py
+          "${CORE_PY}" -m pytest -vv --ignore=tests/test_gui.py --ignore=tests/test_gui_v020.py --ignore=tests/test_gui_route_b.py
 
       - name: Run Full Test Suite including Offscreen PySide6 GUI Tests
         shell: bash

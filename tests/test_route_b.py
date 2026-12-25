@@ -1,0 +1,397 @@
+"""Zero-Qt unit and integration tests for Route B core modules & WinForms installer wizard."""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from labenv.cli import main as cli_main
+from labenv.core import advisor, elevated, env_ops, launcher, provisioner
+from labenv.core.broker import LabEnvBroker
+from labenv.core.errors import (
+    ConsentRequiredError,
+    DependencyConflictError,
+    ResourceBusyError,
+    SelfIsolationError,
+    ValidationError,
+)
+from labenv.core.manifest import discover_target, parse_pep723_metadata
+from labenv.core.models import DependencyPlan, PackageChange, RequirementClaim
+from labenv.core.validators import validate_kebab_id
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
+
+def test_route_b_core_modules_zero_qt_imports() -> None:
+    code = (
+        "import sys; "
+        "import labenv.core.elevated, labenv.core.provisioner, "
+        "labenv.core.env_ops, labenv.core.advisor, labenv.core.launcher; "
+        "bad = [m for m in sys.modules if m.startswith(('PySide6', 'PyQt'))]; "
+        "assert not bad, f'Qt imported: {bad}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_launcher_report_gui_crash_writes_log_and_invokes_dialog(tmp_path: Path) -> None:
+    seen: list[tuple[str, str]] = []
+    log_path = launcher.report_gui_crash(
+        tmp_path,
+        "boom failure",
+        "Traceback (most recent call last):\n  ValueError: boom",
+        message_box_fn=lambda title, body: seen.append((title, body)),
+    )
+    assert log_path == tmp_path / "startup_error.log"
+    content = log_path.read_text(encoding="utf-8")
+    assert "boom failure" in content
+    assert "ValueError: boom" in content
+    assert len(seen) == 1
+    assert "startup_error.log" in seen[0][1]
+
+    # launcher.main on an empty root returns 66 and writes crash log for gui mode
+    empty_root = tmp_path / "empty_root"
+    empty_root.mkdir()
+    rc = launcher.main(["--root", str(empty_root), "gui"])
+    assert rc == 66
+    assert (empty_root / "startup_error.log").is_file()
+    assert "No valid LabEnv slot" in (empty_root / "startup_error.log").read_text(encoding="utf-8")
+
+
+def test_install_cmd_winforms_wizard_contract() -> None:
+    raw = (REPO_ROOT / "installers" / "install.cmd").read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    assert all(b < 128 for b in raw), "install.cmd must stay pure ASCII"
+    assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""), "must be pure CRLF"
+    text = raw.decode("ascii")
+    lines = text.split("\r\n")
+    assert lines[0] == "@echo off"
+    assert lines[1].startswith("chcp 65001")
+
+    wiz_lines = [ln[7:] for ln in lines if ln.startswith("::WIZ::")]
+    assert wiz_lines, "missing ::WIZ:: WinForms wizard block"
+    wiz_text = "\n".join(wiz_lines)
+    assert "TopMost" in wiz_text
+    assert "FolderBrowserDialog" in wiz_text
+    assert '/s /c "' in wiz_text
+    assert "labenv-gui.cmd" in wiz_text
+    assert "add_OutputDataReceived" not in wiz_text
+    assert "TypeDefinition" not in wiz_text and "MemberDefinition" not in wiz_text
+
+    b64_line = next(ln for ln in wiz_lines if ln.startswith("$b64 = "))
+    b64 = b64_line.split("=", 1)[1].strip().strip("'")
+    data = json.loads(base64.b64decode(b64).decode("utf-8"))
+    assert set(data.keys()) == {"en", "zh-TW"}
+    assert set(data["en"].keys()) == set(data["zh-TW"].keys())
+    for lang, mapping in data.items():
+        for k, v in mapping.items():
+            assert isinstance(v, str) and v.strip(), f"{lang}:{k} empty"
+            assert not EMOJI_RE.search(v), f"{lang}:{k} contains emoji"
+
+
+def test_elevated_build_command_and_injection_guards(tmp_path: Path) -> None:
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    fake_sys_py = tmp_path / "sys_py" / "bin" / "python3"
+    fake_sys_py.parent.mkdir(parents=True)
+    fake_sys_py.write_text("", encoding="utf-8")
+
+    cmd_install = elevated.build_uv_package_command(
+        fake_uv, fake_sys_py, "install", ["requests>=2.31"], offline=True
+    )
+    assert "--offline" in cmd_install
+    assert cmd_install[2:5] == ["pip", "install", "--python"]
+    assert "requests>=2.31" in cmd_install
+
+    cmd_up = elevated.build_uv_package_command(
+        fake_uv, fake_sys_py, "upgrade", ["numpy"], allow_break_system_packages=True
+    )
+    assert "--upgrade" in cmd_up and "--break-system-packages" in cmd_up
+
+    cmd_rm = elevated.build_uv_package_command(fake_uv, fake_sys_py, "uninstall", ["scipy"])
+    assert cmd_rm[1:4] == ["pip", "uninstall", "--python"]
+
+    with pytest.raises(ValidationError):
+        elevated.build_uv_package_command(fake_uv, fake_sys_py, "install", ["--index-url=http://bad"])
+    for bad_spec in ("requests;rm -rf /", "numpy&&echo hi", "scipy|cat /etc/passwd"):
+        with pytest.raises(ValidationError):
+            elevated.build_uv_package_command(fake_uv, fake_sys_py, "install", [bad_spec])
+
+    with pytest.raises(SelfIsolationError):
+        elevated.build_uv_package_command(fake_uv, Path(sys.executable), "install", ["requests"])
+
+
+def test_elevated_pep668_gate_runner_and_temp_cleanup(tmp_path: Path) -> None:
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    sys_root = tmp_path / "sys_py"
+    py_bin = sys_root / "bin" / "python3"
+    py_bin.parent.mkdir(parents=True)
+    py_bin.write_text("", encoding="utf-8")
+    marker = sys_root / "lib" / "python3.12" / "EXTERNALLY-MANAGED"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("[externally-managed]\n", encoding="utf-8")
+
+    assert elevated.detect_externally_managed(py_bin) == marker
+    with pytest.raises(ValidationError, match="EXTERNALLY-MANAGED"):
+        elevated.run_elevated_package_action(
+            fake_uv, py_bin, "install", ["requests"], runner_fn=lambda _s, _p: (False, 0, "")
+        )
+
+    captured_dirs: list[Path] = []
+    secret = "ghp_1234567890abcdefghijklmnopqrstuv"
+
+    def _ok_runner(script_path: Path, _plat: str) -> tuple[bool, int, str]:
+        captured_dirs.append(script_path.parent)
+        (script_path.parent / "output.log").write_text(f"installed with {secret}\n", encoding="utf-8")
+        (script_path.parent / "exitcode.txt").write_text("0\n", encoding="utf-8")
+        return False, 0, ""
+
+    res_ok = elevated.run_elevated_package_action(
+        fake_uv,
+        py_bin,
+        "install",
+        ["requests"],
+        allow_break_system_packages=True,
+        runner_fn=_ok_runner,
+    )
+    assert res_ok.succeeded is True and res_ok.cancelled is False and res_ok.returncode == 0
+    assert secret not in res_ok.stdout
+    assert not captured_dirs[0].exists(), "temp dir must be deleted after success"
+
+    def _cancel_runner(script_path: Path, _plat: str) -> tuple[bool, int, str]:
+        captured_dirs.append(script_path.parent)
+        return True, 1223, "cancelled"
+
+    res_cancel = elevated.run_elevated_package_action(
+        fake_uv,
+        py_bin,
+        "install",
+        ["requests"],
+        allow_break_system_packages=True,
+        runner_fn=_cancel_runner,
+    )
+    assert res_cancel.cancelled is True and res_cancel.succeeded is False
+    assert not captured_dirs[1].exists(), "temp dir must be deleted after cancel"
+
+
+def test_provisioner_group_key_hashing_and_zero_plaintext_persistence(tmp_path: Path) -> None:
+    id1 = provisioner.compute_env_group_id("optics-lab", "secret-alpha")
+    id2 = provisioner.compute_env_group_id("optics-lab", "secret-alpha")
+    id3 = provisioner.compute_env_group_id("optics-lab", "secret-beta")
+    id4 = provisioner.compute_env_group_id("chem-lab", "secret-alpha")
+
+    assert id1 == id2
+    assert id1 != id3
+    assert id1 != id4
+    assert len(id1) <= 64
+    assert validate_kebab_id(id1, field_name="env_id") == id1
+
+    # PEP 723 [tool.labenv] parsing for env_group and env_group_key
+    secret = "SuperLabSecretKey_998877"
+    app_a = tmp_path / "app_a.py"
+    app_b = tmp_path / "app_b.py"
+    app_c = tmp_path / "app_c.py"
+    pep_template = (
+        "# /// script\n"
+        '# dependencies = []\n'
+        "# [tool.labenv]\n"
+        '# app_id = "{app_id}"\n'
+        '# env_group = "optics-lab"\n'
+        '# env_group_key = "{key}"\n'
+        "# ///\n"
+        "print('ok')\n"
+    )
+    app_a.write_text(pep_template.format(app_id="optics-a", key=secret), encoding="utf-8")
+    app_b.write_text(pep_template.format(app_id="optics-b", key=secret), encoding="utf-8")
+    app_c.write_text(pep_template.format(app_id="optics-c", key="DifferentKey"), encoding="utf-8")
+
+    _req_py, _deps, meta_grp, meta_key = parse_pep723_metadata(app_a)
+    assert meta_grp == "optics-lab"
+    assert meta_key == secret
+    disc_a = discover_target(app_a)
+    assert disc_a.env_group == "optics-lab"
+    assert disc_a.env_group_key == secret
+
+    broker = LabEnvBroker(data_root=tmp_path / "data")
+    plan_a = provisioner.plan_auto_provision(broker, app_a)
+    assert plan_a.env_mode == "group_key" and not plan_a.env_exists
+    rec_a, created_a, _ = provisioner.execute_auto_provision(broker, plan_a, sync_dependencies=False)
+    assert created_a is True
+
+    plan_b = provisioner.plan_auto_provision(broker, app_b)
+    assert plan_b.env_exists is True and plan_b.recommended_env_id == rec_a.env_id
+    rec_b, _, _ = provisioner.execute_auto_provision(broker, plan_b, sync_dependencies=False)
+    assert rec_b.env_id == rec_a.env_id
+
+    plan_c = provisioner.plan_auto_provision(broker, app_c)
+    assert plan_c.recommended_env_id != rec_a.env_id
+    rec_c, _, _ = provisioner.execute_auto_provision(broker, plan_c, sync_dependencies=False)
+    assert rec_c.env_id != rec_a.env_id
+
+    # Verify zero plaintext secret persisted in SQLite DB bytes or settings.json
+    db_bytes = broker.paths.registry_db.read_bytes()
+    assert secret.encode("utf-8") not in db_bytes
+    if broker.paths.settings_json.is_file():
+        assert secret not in broker.paths.settings_json.read_text(encoding="utf-8")
+
+
+def test_env_merge_guards_conflict_block_success_and_cli(tmp_path: Path, monkeypatch) -> None:
+    broker = LabEnvBroker(data_root=tmp_path / "data")
+    src = broker.create_environment("env-src", display_name="Source")
+    dst = broker.create_environment("env-dst", display_name="Target")
+
+    s_a = tmp_path / "s_a.py"
+    s_b = tmp_path / "s_b.py"
+    s_a.write_text("print('a')\n", encoding="utf-8")
+    s_b.write_text("print('b')\n", encoding="utf-8")
+    broker.bind_target(s_a, env_id=src.env_id, app_id="app-src", sync_dependencies=False)
+    broker.bind_target(s_b, env_id=dst.env_id, app_id="app-dst", sync_dependencies=False)
+
+    # 1. Self-merge rejected
+    with pytest.raises(ValidationError):
+        env_ops.merge_environments(broker, src.env_id, src.env_id)
+
+    # 2. Active process guard blocks merge
+    broker.active_processes.is_app_running = lambda app_id: app_id == "app-src"  # type: ignore[method-assign]
+    with pytest.raises(ResourceBusyError):
+        env_ops.merge_environments(broker, src.env_id, dst.env_id)
+    broker.active_processes.is_app_running = lambda _app_id: False  # type: ignore[method-assign]
+
+    # 3. Conflict guard blocks merge without mutating DB
+    broker.registry.replace_owner_claims(
+        env_id=src.env_id,
+        owner_type="app",
+        owner_id="app-src",
+        specifiers=["demo-pkg==1.0.0"],
+        source="manifest",
+    )
+    broker.registry.replace_owner_claims(
+        env_id=dst.env_id,
+        owner_type="app",
+        owner_id="app-dst",
+        specifiers=["demo-pkg==2.0.0"],
+        source="manifest",
+    )
+
+    def _raise_conflict(**kwargs):
+        raise DependencyConflictError(
+            env_id=kwargs["env_id"],
+            message="conflict demo-pkg 1.0 vs 2.0",
+            joint_claims=list(kwargs["joint_claims"]),
+            solver_output="incompatible",
+        )
+
+    monkeypatch.setattr(broker.uv, "dry_run_install", _raise_conflict)
+    with pytest.raises(DependencyConflictError):
+        env_ops.merge_environments(broker, src.env_id, dst.env_id)
+    assert broker.registry.get_app("app-src").env_id == src.env_id
+
+    # 4. Compatible merge transfers apps/claims atomically and deletes managed source venv
+    def _noop_plan(**kwargs):
+        return DependencyPlan(
+            env_id=kwargs["env_id"],
+            joint_claims=tuple(kwargs["joint_claims"]),
+            changes=(PackageChange(name="demo-pkg", normalized_name="demo-pkg", action="added", old_version=None, new_version="1.0.0"),),
+        )
+
+    monkeypatch.setattr(broker.uv, "dry_run_install", _noop_plan)
+    monkeypatch.setattr(broker.uv, "install_requirements", lambda **kwargs: "")
+    res = broker.merge_environments(src.env_id, dst.env_id, delete_source=True)
+    assert res.apps_moved == 1 and res.claims_moved == 1 and res.source_deleted is True
+    assert broker.registry.get_app("app-src").env_id == dst.env_id
+    assert not src.venv_path.exists()
+
+    # 5. CLI `labenv env merge --json` (real uv blocks conflict, succeeds on clean envs)
+    src2 = broker.create_environment("env-src-two")
+    dst2 = broker.create_environment("env-dst-two")
+    s_c = tmp_path / "s_c.py"
+    s_c.write_text("print('c')\n", encoding="utf-8")
+    broker.bind_target(s_c, env_id=src2.env_id, app_id="app-src-two", sync_dependencies=False)
+    rc_conflict = cli_main(["--data-dir", str(tmp_path / "data"), "--json", "env", "merge", src2.env_id, dst.env_id])
+    assert rc_conflict != 0
+    rc = cli_main(["--data-dir", str(tmp_path / "data"), "--json", "env", "merge", src2.env_id, dst2.env_id, "--delete-source"])
+    assert rc == 0
+    assert broker.registry.get_app("app-src-two").env_id == dst2.env_id
+
+
+def test_advisor_ast_imports_antipatterns_and_safe_proposals(tmp_path: Path) -> None:
+    (tmp_path / "local_helper.py").write_text("X = 1\n", encoding="utf-8")
+    script = tmp_path / "legacy_tool.py"
+    orig_source = (
+        "#!/usr/bin/env python3\n"
+        "# -*- coding: utf-8 -*-\n"
+        "import os, sys, json\n"
+        "import local_helper\n"
+        "import cv2\n"
+        "from PIL import Image\n"
+        "import sklearn\n"
+        "import yaml\n"
+        "from bs4 import BeautifulSoup\n"
+        "import serial\n"
+        "import subprocess\n"
+        "sys.path.append('../shared')\n"
+        "subprocess.run(['pip', 'install', 'requests'])\n"
+        "os.system('pip install numpy')\n"
+        "print(os.name, sys.version, json.dumps({}))\n"
+    )
+    script.write_text(orig_source, encoding="utf-8")
+
+    analysis = advisor.analyze_script(script)
+    assert analysis.parse_error is None
+    assert "os" not in analysis.inferred_packages
+    assert "local_helper" not in analysis.third_party_imports
+    for expected in ("opencv-python", "Pillow", "scikit-learn", "PyYAML", "beautifulsoup4", "pyserial"):
+        assert expected in analysis.inferred_packages
+    codes = {w.code for w in analysis.warnings}
+    assert "inline_pip_install" in codes
+    assert "sys_path_hack" in codes
+
+    # Option A: manifest.json (zero source edits, refuses without consent)
+    prop_a = advisor.build_manifest_proposal(
+        script,
+        app_id="legacy-tool",
+        display_name="Legacy Tool",
+        dependencies=analysis.inferred_packages,
+        env_group="optics-lab",
+    )
+    with pytest.raises(ConsentRequiredError):
+        advisor.apply_standardization_proposal(prop_a, user_confirmed=False)
+    assert not prop_a.target_path.exists()
+
+    written_a = advisor.apply_standardization_proposal(prop_a, user_confirmed=True)
+    assert written_a.name == "labenv.manifest.json"
+    manifest_data = json.loads(written_a.read_text(encoding="utf-8"))
+    assert manifest_data["app_id"] == "legacy-tool"
+    assert manifest_data["env_group"] == "optics-lab"
+    assert "env_group_key" not in manifest_data
+    assert script.read_text(encoding="utf-8") == orig_source  # zero code edits!
+
+    # Option B: PEP 723 preserving shebang + encoding cookie and creating .bak backup
+    prop_b = advisor.build_pep723_proposal(
+        script,
+        dependencies=analysis.inferred_packages,
+        env_group="optics-lab",
+    )
+    assert prop_b.creates_backup is True
+    assert "+# /// script" in prop_b.unified_diff
+    written_b = advisor.apply_standardization_proposal(prop_b, user_confirmed=True)
+    backup_b = written_b.with_name(written_b.name + ".bak")
+    assert written_b == script and backup_b.is_file()
+    assert backup_b.read_text(encoding="utf-8") == orig_source
+
+    updated_lines = script.read_text(encoding="utf-8").splitlines()
+    assert updated_lines[0] == "#!/usr/bin/env python3"
+    assert updated_lines[1] == "# -*- coding: utf-8 -*-"
+    assert updated_lines[2] == "# /// script"
+    _req_py, parsed_deps, parsed_grp, parsed_key = parse_pep723_metadata(script)
+    assert "opencv-python" in parsed_deps
+    assert parsed_grp == "optics-lab"
+    assert parsed_key is None

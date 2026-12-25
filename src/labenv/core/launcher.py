@@ -103,7 +103,54 @@ def build_command(slot: Path, kind: str, argv: list[str]) -> tuple[list[str], di
     return [interp, "-c", code, *argv], {"PYTHONPATH": str(slot / "src")}
 
 
+def report_gui_crash(
+    root: Path,
+    summary: str,
+    detail: str | None = None,
+    *,
+    message_box_fn=None,
+) -> Path:
+    """Persist startup_error.log and display a native Windows MessageBoxW (or stderr on POSIX)."""
+    import tempfile
+    from datetime import datetime, timezone
+
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    content = f"[{stamp}] LabEnv GUI startup error\nSummary: {summary}\n"
+    if detail:
+        content += f"\n{detail.rstrip()}\n"
+    content += "\n" + ("-" * 60) + "\n"
+
+    log_path = root / "startup_error.log"
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(content)
+    except OSError:
+        log_path = Path(tempfile.gettempdir()) / "labenv_startup_error.log"
+        try:
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(content)
+        except OSError:
+            pass
+
+    body = f"LabEnv failed to start:\n\n{summary}\n\nDetails were written to:\n{log_path}"
+    if message_box_fn is not None:
+        message_box_fn("LabEnv Startup Error", body)
+    elif _WIN:
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(0, body, "LabEnv Startup Error", 0x10)  # type: ignore[attr-defined]
+        except Exception:
+            sys.stderr.write(body + "\n")
+    else:
+        sys.stderr.write(body + "\n")
+    return log_path
+
+
 def main(argv: list[str] | None = None) -> int:
+    import traceback
+
     args = list(sys.argv[1:] if argv is None else argv)
     root_override = os.environ.get("LABENV_INSTALL_ROOT")
     if args and args[0] == "--root" and len(args) >= 2:
@@ -114,21 +161,32 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write("usage: launcher.py [--root DIR] (gui|cli) [args...]\n")
         return 64
     kind, rest = args[0], args[1:]
-    slot = resolve_slot(root, kind)
-    if slot is None:
-        sys.stderr.write(f"LabEnv: no valid slot found under {root}\n")
-        return 66
-    cmd, extra = build_command(slot, kind, rest)
-    env = dict(os.environ)
-    env.update(extra)
-    env["LABENV_DATA_DIR"] = str(root)
-    if kind == "gui" and _WIN:
-        subprocess.Popen(cmd, env=env, creationflags=0x08000000 | 0x00000008, close_fds=True)
-        return 0
-    if _WIN:
-        return subprocess.call(cmd, env=env)
-    os.execve(cmd[0], cmd, env)
-    return 0  # pragma: no cover
+    try:
+        slot = resolve_slot(root, kind)
+        if slot is None:
+            msg = f"No valid LabEnv slot found under {root}"
+            if kind == "gui":
+                report_gui_crash(root, msg)
+            else:
+                sys.stderr.write(f"LabEnv: {msg}\n")
+            return 66
+        cmd, extra = build_command(slot, kind, rest)
+        env = dict(os.environ)
+        env.update(extra)
+        env["LABENV_DATA_DIR"] = str(root)
+        if kind == "gui" and _WIN:
+            subprocess.Popen(cmd, env=env, creationflags=0x08000000 | 0x00000008, close_fds=True)
+            return 0
+        if _WIN:
+            return subprocess.call(cmd, env=env)
+        os.execve(cmd[0], cmd, env)
+        return 0  # pragma: no cover
+    except Exception as exc:
+        if kind == "gui":
+            report_gui_crash(root, str(exc), traceback.format_exc())
+            return 1
+        sys.stderr.write(f"LabEnv launcher error: {exc}\n")
+        return 1
 
 
 if __name__ == "__main__":

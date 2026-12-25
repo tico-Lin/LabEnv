@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QTabWidget,
     QTableWidget,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from labenv.core.elevated import run_elevated_package_action
 from labenv.core.errors import DependencyConflictError, VersionDriftConfirmationRequired
 from labenv.core.models import (
     AppRequirementStatus,
@@ -34,8 +36,10 @@ from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 from labenv.ui.viewmodels.envs_vm import EnvsViewModel
-from labenv.ui.views.dialogs.scan_dialog import ScanDialog
 from labenv.ui.views.dialogs.conflict_dialog import ConflictDialog, VersionDriftDialog
+from labenv.ui.views.dialogs.elevated_pkg_dialog import ElevatedPackageDialog
+from labenv.ui.views.dialogs.merge_envs_dialog import MergeEnvsDialog
+from labenv.ui.views.dialogs.scan_dialog import ScanDialog
 
 
 class _CreateEnvDialog(QDialog):
@@ -141,6 +145,10 @@ class EnvsView(QWidget):
         self.sync_btn.clicked.connect(self._sync_selected_env)
         top.addWidget(self.sync_btn)
 
+        self.merge_btn = QPushButton()
+        self.merge_btn.clicked.connect(self.open_merge_dialog)
+        top.addWidget(self.merge_btn)
+
         self.scan_btn = QPushButton()
         self.scan_btn.clicked.connect(self.open_scan_dialog)
         top.addWidget(self.scan_btn)
@@ -196,7 +204,7 @@ class EnvsView(QWidget):
         tc_lay.addWidget(self.claims_table)
         self.tabs.addTab(tab_claims, "")
 
-        # Tab 3: Host / Global Python (Strictly Read-Only)
+        # Tab 3: Host / Global Python (One-Shot Elevated Action Only)
         tab_host = QWidget()
         th_lay = QVBoxLayout(tab_host)
         host_bar = QHBoxLayout()
@@ -208,6 +216,11 @@ class EnvsView(QWidget):
         self.host_combo.setMinimumWidth(280)
         self.host_combo.currentIndexChanged.connect(self._on_host_python_changed)
         host_bar.addWidget(self.host_combo, 1)
+
+        self.host_elevated_btn = QPushButton()
+        self.host_elevated_btn.setEnabled(False)
+        self.host_elevated_btn.clicked.connect(self.open_host_elevated_dialog)
+        host_bar.addWidget(self.host_elevated_btn)
         th_lay.addLayout(host_bar)
 
         self.host_pkg_table = QTableWidget(0, 2)
@@ -243,20 +256,31 @@ class EnvsView(QWidget):
         self.adopt_btn.setIconSize(sz)
         self.sync_btn.setIcon(make_svg_icon("refresh", tokens.text_secondary))
         self.sync_btn.setIconSize(sz)
+        self.merge_btn.setIcon(make_svg_icon("layers", tokens.text_secondary))
+        self.merge_btn.setIconSize(sz)
         self.refresh_btn.setIcon(make_svg_icon("refresh", tokens.text_secondary))
         self.refresh_btn.setIconSize(sz)
         self.scan_btn.setIcon(make_svg_icon("layers", tokens.text_secondary))
         self.scan_btn.setIconSize(sz)
+        self.host_elevated_btn.setIcon(make_svg_icon("shield", tokens.warning))
+        self.host_elevated_btn.setIconSize(sz)
         if self._scan_dialog is not None:
             self._scan_dialog.apply_theme(tokens)
+
+    def set_advanced_mode(self, enabled: bool) -> None:
+        self.tabs.setVisible(enabled)
+        self.merge_btn.setVisible(enabled)
+        self.envs_table.setColumnHidden(3, not enabled)
 
     def retranslate_ui(self) -> None:
         self.title_lbl.setText(self._t("envs.title"))
         self.create_btn.setText(self._t("envs.create_btn"))
         self.adopt_btn.setText(self._t("envs.adopt_btn"))
         self.sync_btn.setText(self._t("envs.sync_btn"))
+        self.merge_btn.setText(self._t("envs.merge_btn"))
         self.refresh_btn.setText(self._t("common.refresh"))
         self.scan_btn.setText(self._t("envs.scan_btn"))
+        self.host_elevated_btn.setText(self._t("elevated.btn"))
         if self._scan_dialog is not None:
             self._scan_dialog.retranslate_ui()
         self.envs_table.setHorizontalHeaderLabels(
@@ -389,6 +413,7 @@ class EnvsView(QWidget):
         if 0 <= prev_idx < len(self._host_pythons):
             self.host_combo.setCurrentIndex(prev_idx)
         self.host_combo.blockSignals(False)
+        self.host_elevated_btn.setEnabled(bool(self._host_pythons))
 
     def _on_host_pythons_loaded(self, items: list[HostPythonInfo]) -> None:
         self._host_pythons = items
@@ -397,6 +422,7 @@ class EnvsView(QWidget):
             self.vm.load_host_packages(items[0])
 
     def _on_host_python_changed(self, idx: int) -> None:
+        self.host_elevated_btn.setEnabled(0 <= idx < len(self._host_pythons))
         if 0 <= idx < len(self._host_pythons):
             self.vm.load_host_packages(self._host_pythons[idx])
 
@@ -406,6 +432,80 @@ class EnvsView(QWidget):
         for row, pkg in enumerate(pkgs):
             self.host_pkg_table.setItem(row, 0, QTableWidgetItem(pkg.name))
             self.host_pkg_table.setItem(row, 1, QTableWidgetItem(pkg.version))
+
+    def open_host_elevated_dialog(self) -> None:
+        idx = self.host_combo.currentIndex()
+        if not (0 <= idx < len(self._host_pythons)):
+            return
+        info = self._host_pythons[idx]
+        selected_pkg = ""
+        rows = self.host_pkg_table.selectionModel().selectedRows()
+        if rows:
+            item = self.host_pkg_table.item(rows[0].row(), 0)
+            if item:
+                selected_pkg = item.text()
+        dlg = ElevatedPackageDialog(
+            info.path,
+            self._tokens,
+            initial_package=selected_pkg,
+            i18n=self._i18n,
+            parent=self,
+        )
+        if dlg.exec() != ElevatedPackageDialog.DialogCode.Accepted:
+            return
+        req = dlg.build_request()
+
+        def _work(_ctx):
+            return run_elevated_package_action(
+                self.vm.broker.uv.uv_binary,
+                req.python_path,
+                req.action,
+                req.packages,
+                allow_break_system_packages=req.allow_break_system_packages,
+                offline=bool(self.vm.broker.settings.offline_mode),
+            )
+
+        def _ok(res) -> None:
+            if res.cancelled:
+                self.vm.status_message.emit(self._t("elevated.cancelled"))
+            elif res.succeeded:
+                self.vm.status_message.emit(
+                    self._t(
+                        "elevated.succeeded",
+                        action=req.action,
+                        packages=", ".join(req.packages),
+                    )
+                )
+                self.vm.load_host_packages(info)
+            else:
+                self.vm.error_occurred.emit(self._t("elevated.failed", message=res.message))
+
+        self.vm.tasks.submit(
+            self._t("elevated.title"),
+            _work,
+            on_success=_ok,
+            on_error=lambda e: self.vm.error_occurred.emit(str(e)),
+        )
+
+    def open_merge_dialog(self) -> None:
+        envs = self.vm.broker.registry.list_environments()
+        if len(envs) < 2:
+            QMessageBox.information(self, self._t("merge.title"), self._t("merge.need_two"))
+            return
+        dlg = MergeEnvsDialog(
+            envs,
+            self._tokens,
+            initial_source=self.selected_env_id(),
+            i18n=self._i18n,
+            parent=self,
+        )
+        if dlg.exec() == MergeEnvsDialog.DialogCode.Accepted:
+            req = dlg.build_request()
+            self.vm.merge_environments(
+                req.source_env_id,
+                req.target_env_id,
+                delete_source=req.delete_source,
+            )
 
     def open_create_env_dialog(self) -> None:
         dlg = _CreateEnvDialog(

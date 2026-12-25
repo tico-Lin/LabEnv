@@ -301,29 +301,41 @@ class AppsView(QWidget):
         self.unbind_btn.setEnabled(has_sel)
         self._render_extensions()
 
+    def set_advanced_mode(self, enabled: bool) -> None:
+        self.ext_btn.setVisible(enabled)
+        self.ext_lbl.setVisible(enabled)
+        self.ext_table.setVisible(enabled)
+        self.apps_table.setColumnHidden(4, not enabled)
+        self.apps_table.setColumnHidden(5, not enabled)
+
     def open_bind_dialog(self, initial_path: Path | None = None) -> None:
         envs = self.vm.broker.registry.list_environments()
-        if not envs:
-            QMessageBox.information(
-                self,
-                self._t("apps.no_env_title"),
-                self._t("apps.no_env_body"),
-            )
-            return
         dlg = BindAppDialog(
             envs, self._tokens, initial_path=initial_path, i18n=self._i18n, parent=self
         )
         if dlg.exec() == BindAppDialog.DialogCode.Accepted:
             req = dlg.build_request()
-            self.vm.bind_target(
-                req.target_path,
-                env_id=req.env_id,
-                app_id=req.app_id,
-                display_name=req.display_name,
-                cwd_policy=req.cwd_policy,
-                extra_dependencies=req.extra_dependencies,
-                sync_dependencies=req.sync_dependencies,
-            )
+            if req.env_mode == "existing" and not req.auto_create_env:
+                self.vm.bind_target(
+                    req.target_path,
+                    env_id=req.env_id,
+                    app_id=req.app_id,
+                    display_name=req.display_name,
+                    cwd_policy=req.cwd_policy,
+                    extra_dependencies=req.extra_dependencies,
+                    sync_dependencies=req.sync_dependencies,
+                )
+            else:
+                self.vm.provision_target(
+                    req.target_path,
+                    app_id=req.app_id,
+                    display_name=req.display_name,
+                    env_group=req.env_group,
+                    env_group_key=req.env_group_key,
+                    cwd_policy=req.cwd_policy,
+                    extra_dependencies=req.extra_dependencies,
+                    sync_dependencies=req.sync_dependencies,
+                )
 
     def _mount_extension_dialog(self) -> None:
         ext_dir = QFileDialog.getExistingDirectory(self, self._t("apps.pick_ext_title"))

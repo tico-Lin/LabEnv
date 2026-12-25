@@ -86,6 +86,31 @@ class LabEnvBroker:
         if persist:
             self.settings.save(self.paths.settings_json)
 
+    def merge_environments(
+        self,
+        source_env_id: str,
+        target_env_id: str,
+        *,
+        delete_source: bool = False,
+        allow_drift: bool = False,
+        extra_uv_args: Sequence[str] = (),
+        on_output: OutputCallback | None = None,
+        cancel_token: CancellationToken | None = None,
+    ):
+        """Safely merge source_env_id into target_env_id via env_ops.merge_environments."""
+        from labenv.core.env_ops import merge_environments as _merge_envs
+
+        return _merge_envs(
+            self,
+            source_env_id,
+            target_env_id,
+            delete_source=delete_source,
+            allow_drift=allow_drift,
+            extra_uv_args=extra_uv_args,
+            on_output=on_output,
+            cancel_token=cancel_token,
+        )
+
     # ------------------------------------------------------------------
     # Centralized Virtual Environment Lifecycle
     # ------------------------------------------------------------------

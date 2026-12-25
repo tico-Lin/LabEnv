@@ -23,11 +23,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from labenv.core.elevated import run_elevated_package_action
 from labenv.core.process_runner import CancellationToken
 from labenv.core.scanner import ScannedEnv, deep_list_packages, scan_environments
 from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
+from labenv.ui.views.dialogs.elevated_pkg_dialog import ElevatedPackageDialog
 
 
 class _Worker(QThread):
@@ -168,6 +170,11 @@ class ScanDialog(QDialog):
         self.packages_btn.clicked.connect(self.load_selected_packages)
         action_bar.addWidget(self.packages_btn)
 
+        self.elevated_pkg_btn = QPushButton()
+        self.elevated_pkg_btn.setEnabled(False)
+        self.elevated_pkg_btn.clicked.connect(self.open_elevated_dialog)
+        action_bar.addWidget(self.elevated_pkg_btn)
+
         self.prune_btn = QPushButton()
         self.prune_btn.clicked.connect(self.prune_cache)
         action_bar.addWidget(self.prune_btn)
@@ -217,6 +224,8 @@ class ScanDialog(QDialog):
         self.adopt_btn.setIconSize(sz)
         self.packages_btn.setIcon(make_svg_icon("puzzle", tokens.text_secondary))
         self.packages_btn.setIconSize(sz)
+        self.elevated_pkg_btn.setIcon(make_svg_icon("shield", tokens.warning))
+        self.elevated_pkg_btn.setIconSize(sz)
         self.prune_btn.setIcon(make_svg_icon("trash", tokens.text_secondary))
         self.prune_btn.setIconSize(sz)
 
@@ -229,6 +238,7 @@ class ScanDialog(QDialog):
         self.stop_btn.setText(self._t("scan.stop_btn"))
         self.adopt_btn.setText(self._t("scan.adopt_btn"))
         self.packages_btn.setText(self._t("scan.packages_btn"))
+        self.elevated_pkg_btn.setText(self._t("elevated.btn"))
         self.prune_btn.setText(self._t("scan.prune_btn"))
         self.filter_lbl.setText(self._t("scan.filter.label"))
         self.filter_combo.blockSignals(True)
@@ -314,6 +324,14 @@ class ScanDialog(QDialog):
         # Strictly disable Adopt for all can_adopt=False items (system_python, pipx_tool, uv_tool,
         # conda, broken venvs, and the manager's own runtime venv).
         self.adopt_btn.setEnabled(env is not None and env.can_adopt)
+        can_elevate = bool(
+            env is not None
+            and env.kind == "system_python"
+            and not env.broken
+            and env.isolated_from_manager
+            and env.executable
+        )
+        self.elevated_pkg_btn.setEnabled(can_elevate)
 
     def _selected(self) -> ScannedEnv | None:
         sel = self.table.selectionModel()
@@ -491,3 +509,57 @@ class ScanDialog(QDialog):
             self.summary_lbl.setText(self._t("scan.prune_done"))
 
         self._run_async(self._broker.uv.cache_prune, _done)
+
+    def open_elevated_dialog(self) -> None:
+        env = self._selected()
+        if (
+            env is None
+            or env.kind != "system_python"
+            or env.broken
+            or not env.isolated_from_manager
+            or not env.executable
+        ):
+            self.summary_lbl.setText(self._t("elevated.no_python"))
+            return
+        if self._tokens is None:
+            from labenv.ui.theme.tokens import LIGHT_TOKENS
+
+            tokens = LIGHT_TOKENS
+        else:
+            tokens = self._tokens
+        dlg = ElevatedPackageDialog(
+            env.executable,
+            tokens,
+            i18n=self._i18n,
+            parent=self,
+        )
+        if dlg.exec() != ElevatedPackageDialog.DialogCode.Accepted:
+            return
+        req = dlg.build_request()
+
+        def _done(res) -> None:
+            if res.cancelled:
+                self.summary_lbl.setText(self._t("elevated.cancelled"))
+            elif res.succeeded:
+                self.summary_lbl.setText(
+                    self._t(
+                        "elevated.succeeded",
+                        action=req.action,
+                        packages=", ".join(req.packages),
+                    )
+                )
+                self.load_selected_packages()
+            else:
+                self.summary_lbl.setText(self._t("elevated.failed", message=res.message))
+
+        self._run_async(
+            lambda: run_elevated_package_action(
+                self._broker.uv.uv_binary,
+                req.python_path,
+                req.action,
+                req.packages,
+                allow_break_system_packages=req.allow_break_system_packages,
+                offline=bool(self._broker.settings.offline_mode),
+            ),
+            _done,
+        )

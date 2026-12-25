@@ -87,6 +87,20 @@ def _build_parser() -> argparse.ArgumentParser:
 
     env_sub.add_parser("cache-prune", help="Run 'uv cache prune' (removes unused cache entries only).")
 
+    env_merge = env_sub.add_parser("merge", help="Safely merge one virtual environment into another.")
+    env_merge.add_argument("source_env_id", help="Source environment ID to merge from.")
+    env_merge.add_argument("target_env_id", help="Target environment ID to merge into.")
+    env_merge.add_argument(
+        "--delete-source",
+        action="store_true",
+        help="Delete the source managed environment after successful transfer.",
+    )
+    env_merge.add_argument(
+        "--allow-drift",
+        action="store_true",
+        help="Allow upgrading/downgrading existing packages in target environment.",
+    )
+
     # doctor
     doc_p = sub.add_parser("doctor", help="Print a redacted diagnostics report.")
     doc_p.add_argument("--export", type=Path, default=None, help="Write the JSON report to this file.")
@@ -293,6 +307,39 @@ def main(argv: Sequence[str] | None = None) -> int:
             if ns.env_cmd == "cache-prune":
                 out = broker.uv.cache_prune()
                 print(json.dumps({"output": out}) if ns.as_json else i18n.t("cli.cache.pruned"))
+                return 0
+
+            if ns.env_cmd == "merge":
+                res = broker.merge_environments(
+                    ns.source_env_id,
+                    ns.target_env_id,
+                    delete_source=ns.delete_source,
+                    allow_drift=ns.allow_drift,
+                )
+                if ns.as_json:
+                    print(
+                        json.dumps(
+                            {
+                                "source_env_id": res.source_env_id,
+                                "target_env_id": res.target_env_id,
+                                "apps_moved": res.apps_moved,
+                                "extensions_moved": res.extensions_moved,
+                                "claims_moved": res.claims_moved,
+                                "packages_changed": res.packages_changed,
+                                "source_deleted": res.source_deleted,
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                else:
+                    print(
+                        i18n.t(
+                            "cli.env.merged",
+                            source=res.source_env_id,
+                            target=res.target_env_id,
+                            apps=res.apps_moved,
+                        )
+                    )
                 return 0
 
             if ns.env_cmd == "list":

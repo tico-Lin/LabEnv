@@ -19,6 +19,9 @@ VALID_THEMES = frozenset({"system", "light", "dark"})
 LanguageMode = Literal["system", "en", "zh-TW", "zh-CN", "ja", "ko", "de", "fr"]
 VALID_LANGUAGES = VALID_LANGUAGE_MODES
 
+UiMode = Literal["simple", "advanced"]
+VALID_UI_MODES = frozenset({"simple", "advanced"})
+
 
 def atomic_write_text(
     target: Path,
@@ -64,6 +67,7 @@ class Settings:
     schema_version: int = 1
     theme: ThemeMode = "system"
     language: LanguageMode = "system"
+    ui_mode: UiMode = "simple"
     offline_mode: bool = False
     default_python_version: str = "3.12"
     uv_binary_path: str | None = None
@@ -82,6 +86,10 @@ class Settings:
             raise ValidationError(
                 f"Invalid language '{self.language}'. "
                 f"Expected one of: {', '.join(sorted(VALID_LANGUAGES))}."
+            )
+        if self.ui_mode not in VALID_UI_MODES:
+            raise ValidationError(
+                f"Invalid ui_mode '{self.ui_mode}'. Expected simple or advanced."
             )
         if self.update_check_cooldown_minutes < 5:
             raise ValidationError("update_check_cooldown_minutes must be >= 5.")

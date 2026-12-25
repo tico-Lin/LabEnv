@@ -41,12 +41,30 @@ PEP723_REGEX = re.compile(
 )
 
 
-def parse_pep723_script(script_path: Path) -> tuple[str | None, list[str]]:
-    """Extract (requires_python, dependencies) from PEP 723 inline metadata if present."""
+def _validate_optional_group(
+    raw_group: object, raw_key: object
+) -> tuple[str | None, str | None]:
+    env_group = (
+        validate_kebab_id(str(raw_group), field_name="env_group")
+        if raw_group is not None and str(raw_group).strip()
+        else None
+    )
+    env_group_key = (
+        str(raw_key)
+        if raw_key is not None and str(raw_key) != ""
+        else None
+    )
+    return env_group, env_group_key
+
+
+def parse_pep723_metadata(
+    script_path: Path,
+) -> tuple[str | None, list[str], str | None, str | None]:
+    """Extract (requires_python, dependencies, env_group, env_group_key) from PEP 723 metadata."""
     text = script_path.read_text(encoding="utf-8", errors="replace")
     matches = [m for m in PEP723_REGEX.finditer(text) if m.group("type") == "script"]
     if not matches:
-        return None, []
+        return None, [], None, None
     if len(matches) > 1:
         raise ValidationError(f"Multiple PEP 723 '# /// script' blocks found in '{script_path}'.")
 
@@ -65,7 +83,18 @@ def parse_pep723_script(script_path: Path) -> tuple[str | None, list[str]]:
     if not isinstance(raw_deps, list):
         raise ValidationError(f"PEP 723 dependencies in '{script_path}' must be a list.")
     deps = [parse_requirement_spec(str(item))[1] for item in raw_deps]
-    return (str(requires_py) if requires_py else None), deps
+    tool_cfg = data.get("tool", {}) if isinstance(data.get("tool"), dict) else {}
+    labenv_cfg = tool_cfg.get("labenv", {}) if isinstance(tool_cfg.get("labenv"), dict) else {}
+    env_group, env_group_key = _validate_optional_group(
+        labenv_cfg.get("env_group"), labenv_cfg.get("env_group_key")
+    )
+    return (str(requires_py) if requires_py else None), deps, env_group, env_group_key
+
+
+def parse_pep723_script(script_path: Path) -> tuple[str | None, list[str]]:
+    """Extract (requires_python, dependencies) from PEP 723 inline metadata if present."""
+    req_py, deps, _grp, _key = parse_pep723_metadata(script_path)
+    return req_py, deps
 
 
 def parse_requirements_txt(req_file: Path, *, _visited: set[Path] | None = None) -> list[str]:
@@ -136,6 +165,10 @@ def _parse_manifest_json(manifest_path: Path) -> DiscoveredManifest:
     if isinstance(hc_block, dict) and hc_block.get("args"):
         hc_args = tuple(str(a) for a in hc_block["args"])
 
+    env_group, env_group_key = _validate_optional_group(
+        raw.get("env_group"), raw.get("env_group_key")
+    )
+
     # Tier 3 (Optimal) requires explicit healthcheck contract in addition to Tier 2.
     tier = 3 if (hc_args and version and github_repo) else 2
 
@@ -156,6 +189,8 @@ def _parse_manifest_json(manifest_path: Path) -> DiscoveredManifest:
         preserve_paths=preserve,
         healthcheck_args=hc_args,
         extension_api_version=raw.get("extension_api_version"),
+        env_group=env_group,
+        env_group_key=env_group_key,
     )
 
 
@@ -185,6 +220,9 @@ def _parse_pyproject_toml(pyproject_path: Path) -> DiscoveredManifest | None:
         github_repo = validate_github_repo(labenv_cfg.get("github_repo"))
         preserve = tuple(str(p) for p in labenv_cfg.get("preserve_paths", []))
         hc_args = tuple(str(a) for a in labenv_cfg.get("healthcheck_args", []))
+        env_group, env_group_key = _validate_optional_group(
+            labenv_cfg.get("env_group"), labenv_cfg.get("env_group_key")
+        )
         tier = 3 if (hc_args and version and github_repo) else 2
 
         return DiscoveredManifest(
@@ -204,6 +242,8 @@ def _parse_pyproject_toml(pyproject_path: Path) -> DiscoveredManifest | None:
             preserve_paths=preserve,
             healthcheck_args=hc_args,
             extension_api_version=labenv_cfg.get("extension_api_version"),
+            env_group=env_group,
+            env_group_key=env_group_key,
         )
 
     # Plain pyproject.toml without [tool.labenv] -> Tier 1 directory discovery.
@@ -261,7 +301,7 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
             raise ValidationError(
                 f"Single-file target '{canonical}' must be a Python (.py) script."
             )
-        req_py, pep723_deps = parse_pep723_script(canonical)
+        req_py, pep723_deps, env_group, env_group_key = parse_pep723_metadata(canonical)
         source: ClaimSource = "pep723" if pep723_deps else "manual"
         return DiscoveredManifest(
             install_root=canonical.parent,
@@ -275,6 +315,8 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
             cwd_policy="caller",
             dependencies=tuple(pep723_deps),
             dependency_source=source,
+            env_group=env_group,
+            env_group_key=env_group_key,
         )
 
     # Directory target.
@@ -298,13 +340,15 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
     req_file = canonical / "requirements.txt"
     deps: tuple[str, ...] = ()
     dep_source: ClaimSource = "manual"
+    env_group: str | None = None
+    env_group_key: str | None = None
     if req_file.is_file():
         deps = tuple(parse_requirements_txt(req_file))
         dep_source = "requirements_txt" if deps else "manual"
     else:
         entry_file = canonical / entry_target
         if entry_file.is_file():
-            _, pep723_deps = parse_pep723_script(entry_file)
+            _, pep723_deps, env_group, env_group_key = parse_pep723_metadata(entry_file)
             if pep723_deps:
                 deps = tuple(pep723_deps)
                 dep_source = "pep723"
@@ -320,6 +364,8 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
         cwd_policy="caller",
         dependencies=deps,
         dependency_source=dep_source,
+        env_group=env_group,
+        env_group_key=env_group_key,
     )
 
 

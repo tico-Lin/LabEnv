@@ -178,3 +178,49 @@ class EnvsViewModel(QObject):
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def merge_environments(
+        self,
+        source_env_id: str,
+        target_env_id: str,
+        *,
+        delete_source: bool = False,
+        allow_drift: bool = False,
+    ) -> str:
+        def _work(ctx: TaskContext):
+            return self.broker.merge_environments(
+                source_env_id,
+                target_env_id,
+                delete_source=delete_source,
+                allow_drift=allow_drift,
+                on_output=ctx.stdout_callback(),
+                cancel_token=ctx.cancel_token,
+            )
+
+        def _on_ok(res) -> None:
+            self.status_message.emit(
+                self._t(
+                    "merge.done",
+                    source=res.source_env_id,
+                    target=res.target_env_id,
+                    apps=res.apps_moved,
+                    pkgs=res.packages_changed,
+                )
+            )
+            self.refresh_envs()
+
+        def _on_err(exc: Exception) -> None:
+            if isinstance(exc, DependencyConflictError):
+                report = self.broker.resolver.format_conflict_report(exc)
+                self.conflict_detected.emit(exc, report)
+            elif isinstance(exc, VersionDriftConfirmationRequired):
+                self.drift_confirmation_needed.emit(exc, target_env_id)
+            else:
+                self.error_occurred.emit(str(exc))
+
+        return self.tasks.submit(
+            self._t("merge.title"),
+            _work,
+            on_success=_on_ok,
+            on_error=_on_err,
+        )

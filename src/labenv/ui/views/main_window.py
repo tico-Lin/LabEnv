@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from labenv import APP_NAME, __version__
 from labenv.core.broker import LabEnvBroker
-from labenv.core.config import LanguageMode, ThemeMode
+from labenv.core.config import LanguageMode, ThemeMode, UiMode
 from labenv.core.i18n import LOCALE_AUTONYMS, SUPPORTED_LOCALES
 from labenv.ui.i18n import LanguageManager
 from labenv.ui.theme.icons import make_svg_icon
@@ -168,6 +168,13 @@ class MainWindow(QMainWindow):
         self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
         sb_lay.addWidget(self.lang_combo)
 
+        # Simple / Pro Mode toggle
+        self.pro_mode_check = QCheckBox(self._t("ui_mode.advanced_label"))
+        self.pro_mode_check.setToolTip(self._t("ui_mode.advanced_tooltip"))
+        self.pro_mode_check.setChecked(broker.settings.ui_mode == "advanced")
+        self.pro_mode_check.toggled.connect(self._on_pro_mode_toggled)
+        sb_lay.addWidget(self.pro_mode_check)
+
         # Offline mode toggle and diagnostics export
         self.offline_check = QCheckBox(self._t("offline.label"))
         self.offline_check.setChecked(bool(broker.settings.offline_mode))
@@ -238,9 +245,34 @@ class MainWindow(QMainWindow):
         self.envs_vm.refresh_envs()
         self.apps_vm.refresh()
         self.updates_vm.refresh_targets()
+        self.apply_ui_mode(broker.settings.ui_mode)
 
     def _t(self, key: str, **kwargs: object) -> str:
         return self.language_manager.t(key, **kwargs)
+
+    def apply_ui_mode(self, mode: UiMode) -> None:
+        advanced = mode == "advanced"
+        self.offline_check.setVisible(advanced)
+        self.export_diag_btn.setVisible(advanced)
+        # Keep terminal_drawer mounted so signals/console output work in both modes;
+        # collapse by default in Simple mode and expand in Pro mode.
+        self.terminal_drawer.set_expanded(advanced)
+        self.apps_view.set_advanced_mode(advanced)
+        self.envs_view.set_advanced_mode(advanced)
+        self.updates_view.set_advanced_mode(advanced)
+        if self.pro_mode_check.isChecked() != advanced:
+            self.pro_mode_check.blockSignals(True)
+            self.pro_mode_check.setChecked(advanced)
+            self.pro_mode_check.blockSignals(False)
+
+    def _on_pro_mode_toggled(self, checked: bool) -> None:
+        mode: UiMode = "advanced" if checked else "simple"
+        self.broker.settings.ui_mode = mode
+        try:
+            self.broker.settings.save(self.broker.paths.settings_json)
+        except Exception:
+            pass
+        self.apply_ui_mode(mode)
 
     def switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -316,6 +348,8 @@ class MainWindow(QMainWindow):
 
     def retranslate_ui(self) -> None:
         """Retranslate all visible labels, navigation, selectors, and child views immediately."""
+        self.pro_mode_check.setText(self._t("ui_mode.advanced_label"))
+        self.pro_mode_check.setToolTip(self._t("ui_mode.advanced_tooltip"))
         self.offline_check.setText(self._t("offline.label"))
         self.offline_check.setToolTip(self._t("offline.tooltip"))
         self.export_diag_btn.setText(self._t("doctor.export_btn"))

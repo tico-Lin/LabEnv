@@ -128,6 +128,11 @@ class UpdatesView(QWidget):
         self.prune_btn.setIcon(make_svg_icon("trash", tokens.text_secondary))
         self.prune_btn.setIconSize(sz)
 
+    def set_advanced_mode(self, enabled: bool) -> None:
+        self.rollback_btn.setVisible(enabled)
+        self.prune_btn.setVisible(enabled)
+        self.force_check_btn.setVisible(enabled)
+
     def retranslate_ui(self) -> None:
         self.title_lbl.setText(self._t("updates.title"))
         self.check_all_btn.setText(self._t("updates.check_all_btn"))

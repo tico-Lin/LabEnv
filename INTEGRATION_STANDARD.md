@@ -102,6 +102,12 @@
    - 妥善處理 `SIGINT` / `SIGTERM`（Windows 含 `CTRL_BREAK_EVENT`），於 3 秒內釋放儀器連線與檔案鎖並退出。
 7. **GitHub Releases 變更摘要**
    - 發佈對應 `vX.Y.Z` Tag 的 GitHub Release 並撰寫清楚的 Release Notes，供管理器在更新授權彈窗完整呈現給使用者。
+8. **選配群組自動分類（`env_group` 與 `env_group_key`）**
+   - 若多支微程式希望自動共用同一個隔離虛擬環境，可在 `labenv.manifest.json`、`pyproject.toml [tool.labenv]`、PEP 723 `# /// script` 註解或 GUI 綁定視窗中指定：
+     - `env_group`：群組名稱（kebab-case，例：`optics-lab`）。
+     - `env_group_key`：使用者自訂密鑰字串。
+   - 管理器透過確定性雜湊 `grp-<env_group>-<sha256(f"{env_group}\0{env_group_key}")[:8]>` 計算共享環境 ID。
+   - **安全不變量**：**嚴禁**將明文 `env_group_key` 寫入 SQLite 註冊表、`settings.json`、日誌或建議生成的宣告檔中。具備相同 `(env_group, env_group_key)` 的工具會自動歸類至同一環境並執行依賴聯集檢查；不同密鑰即使群組名稱相同也會嚴格隔離。
 
 ### 3.2 標準範本：`labenv.manifest.json`（Tier 2 基本版）
 
@@ -124,10 +130,12 @@
     "matplotlib>=3.9,<4.0"
   ],
   "recommended_env_profile": "science-py312",
+  "env_group": "spectroscopy-lab",
   "github_repo": "my-lab/xas-plotter",
   "preserve_paths": []
 }
 ```
+> 提醒：請勿將明文 `env_group_key` 提交至公開版本庫；建議僅於本機綁定精靈輸入，或透過環境／私有設定注入。
 
 ### 3.3 替代範本：`pyproject.toml`（`[tool.labenv]` 整合）
 

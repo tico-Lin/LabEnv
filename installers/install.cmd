@@ -8,6 +8,7 @@ rem Env:     LABENV_INSTALL_VERSION  LABENV_INSTALL_WHEEL  LABENV_INSTALL_REPO  
 rem Note:    install paths containing an exclamation mark are not supported.
 
 set "ASSUME_YES=0"
+set "FORCE_CONSOLE=0"
 set "MODE="
 set "OFFLINE=0"
 set "DO_SHORTCUT="
@@ -23,6 +24,7 @@ if defined LABENV_INSTALL_WHEEL set "WHEEL=%LABENV_INSTALL_WHEEL%"
 :parse
 if "%~1"=="" goto :parsed
 if /i "%~1"=="/Y" set "ASSUME_YES=1"
+if /i "%~1"=="/CONSOLE" set "FORCE_CONSOLE=1"
 if /i "%~1"=="/CLI" set "MODE=cli"
 if /i "%~1"=="/GUI" set "MODE=gui"
 if /i "%~1"=="/OFFLINE" set "OFFLINE=1"
@@ -37,6 +39,23 @@ goto :parse
 
 set "DEFAULT_DIR=%LOCALAPPDATA%\LabEnv"
 if not defined INSTALL_DIR set "INSTALL_DIR=%DEFAULT_DIR%"
+
+set "USE_GUI_WIZARD=1"
+if "%ASSUME_YES%"=="1" set "USE_GUI_WIZARD=0"
+if "%FORCE_CONSOLE%"=="1" set "USE_GUI_WIZARD=0"
+if "%OFFLINE%"=="1" set "USE_GUI_WIZARD=0"
+if defined WHEEL set "USE_GUI_WIZARD=0"
+if "%USE_GUI_WIZARD%"=="1" (
+  set "LE_SELF=!SELF!"
+  set "WIZ_PS1=%TEMP%\labenv-wizard-%RANDOM%-%RANDOM%.ps1"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines=Get-Content -LiteralPath $env:LE_SELF -Encoding UTF8 | Where-Object { $_.StartsWith('::WIZ::') } | ForEach-Object { $_.Substring(7) }; if(-not $lines){ exit 99 }; [IO.File]::WriteAllText($env:WIZ_PS1, ($lines -join [Environment]::NewLine), (New-Object Text.UTF8Encoding $false))"
+  if not errorlevel 1 (
+    powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "!WIZ_PS1!" -Installer "!SELF!"
+    set "WIZ_RC=!ERRORLEVEL!"
+    del /q "!WIZ_PS1!" >nul 2>&1
+    if not "!WIZ_RC!"=="99" exit /b !WIZ_RC!
+  )
+)
 
 rem ------------------------------------------------------------ Step 1: inventory
 echo.
@@ -217,6 +236,7 @@ set /p "_A=%~1 [%~2]: "
 if defined _A set "%~3=!_A!"
 exit /b 0
 
+
 ::UN::@echo off
 ::UN::chcp 65001 >nul
 ::UN::setlocal EnableExtensions
@@ -244,3 +264,165 @@ exit /b 0
 ::UN:::do_purge
 ::UN::cd /d "%TEMP%"
 ::UN::(goto) 2>nul & rmdir /s /q "%ROOT%"
+::WIZ::param([string]$Installer = '')
+::WIZ::try {
+::WIZ::  Add-Type -AssemblyName System.Windows.Forms
+::WIZ::  Add-Type -AssemblyName System.Drawing
+::WIZ::} catch { exit 99 }
+::WIZ::[System.Windows.Forms.Application]::EnableVisualStyles()
+::WIZ::$langKey = if ([Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*') { 'zh-TW' } else { 'en' }
+::WIZ::$b64 = 'eyJlbiI6IHsidGl0bGUiOiAiTGFiRW52IFNldHVwIiwgImhlYWRpbmciOiAiV2VsY29tZSB0byBMYWJFbnYiLCAiaW50cm8iOiAiTGFiRW52IG1hbmFnZXMgaXNvbGF0ZWQgUHl0aG9uIGVudmlyb25tZW50cyBhbmQgbGFiIG1pY3JvLWFwcHMgd2l0aG91dCBjaGFuZ2luZyB5b3VyIHN5c3RlbSBQQVRIIG9yIHJlcXVpcmluZyBhZG1pbmlzdHJhdG9yIHJpZ2h0cy4iLCAic3RhdHVzX2NoZWNraW5nIjogIkNoZWNraW5nIHN5c3RlbSBlbnZpcm9ubWVudC4uLiIsICJzdGF0dXNfcmVhZHkiOiAiUmVhZHkgdG8gaW5zdGFsbC4gUmVxdWlyZWQgdG9vbHMgd2lsbCBiZSBkb3dubG9hZGVkIGF1dG9tYXRpY2FsbHkgaWYgbWlzc2luZy4iLCAic3RhdHVzX3V2IjogInV2IGVuZ2luZSIsICJzdGF0dXNfcHkiOiAiUHl0aG9uIDMuMTIrIiwgInN0YXR1c19leGlzdGluZyI6ICJFeGlzdGluZyBMYWJFbnYiLCAic3RhdHVzX2ZvdW5kIjogIkZvdW5kIiwgInN0YXR1c19hdXRvIjogIldpbGwgZmV0Y2ggYXV0b21hdGljYWxseSIsICJzdGF0dXNfbm9uZSI6ICJOb3QgaW5zdGFsbGVkIiwgInN0YXR1c191cGdyYWRlIjogIkluc3RhbGxlZCAoZGF0YSBrZXB0KSIsICJidG5faW5zdGFsbCI6ICJPbmUtQ2xpY2sgSW5zdGFsbCAoUmVjb21tZW5kZWQpIiwgImJ0bl9hZHZfc2hvdyI6ICJBZHZhbmNlZCBTZXR0aW5ncyAoUHJvKSAgKyIsICJidG5fYWR2X2hpZGUiOiAiQWR2YW5jZWQgU2V0dGluZ3MgKFBybykgIC0iLCAiYnRuX2xvZ19zaG93IjogIlNob3cgbGl2ZSBsb2cgICsiLCAiYnRuX2xvZ19oaWRlIjogIkhpZGUgbGl2ZSBsb2cgIC0iLCAibGJsX2RpciI6ICJJbnN0YWxsIGZvbGRlcjoiLCAiYnRuX2Jyb3dzZSI6ICJCcm93c2UuLi4iLCAiY2hrX2NsaSI6ICJDTEkgb25seSAobm8gZGVza3RvcCBHVUkpIiwgImNoa19zaG9ydGN1dCI6ICJDcmVhdGUgRGVza3RvcCBhbmQgU3RhcnQtbWVudSBzaG9ydGN1dHMgKG5vIGNvbnNvbGUgd2luZG93KSIsICJjaGtfcGF0aCI6ICJBZGQgbGFiZW52IGNvbW1hbmQgdG8gbXkgdXNlciBQQVRIIiwgImxibF92ZXIiOiAiUGluIHZlcnNpb24gKG9wdGlvbmFsKToiLCAibGJsX3doZWVsIjogIkxvY2FsIHdoZWVsIChvcHRpb25hbCk6IiwgImJ0bl93aGVlbCI6ICJDaG9vc2UuLi4iLCAiaW5zdGFsbGluZyI6ICJJbnN0YWxsaW5nIExhYkVudiwgcGxlYXNlIHdhaXQuLi4iLCAiZG9uZV9vayI6ICJJbnN0YWxsYXRpb24gY29tcGxldGUhIExhYkVudiBpcyByZWFkeSB0byB1c2UuIiwgImRvbmVfZmFpbCI6ICJJbnN0YWxsYXRpb24gZmFpbGVkLiBFeHBhbmQgdGhlIGxpdmUgbG9nIGZvciBkZXRhaWxzLiIsICJjaGtfbGF1bmNoIjogIkxhdW5jaCBMYWJFbnYgbm93IiwgImJ0bl9maW5pc2giOiAiRmluaXNoIiwgImJ0bl9jbG9zZSI6ICJDbG9zZSIsICJwaWNrX2RpciI6ICJTZWxlY3QgdGhlIHBhcmVudCBmb2xkZXIgZm9yIExhYkVudiIsICJwaWNrX3doZWVsIjogIlNlbGVjdCBMYWJFbnYgd2hlZWwgZmlsZSJ9LCAiemgtVFciOiB7InRpdGxlIjogIkxhYkVudiDlronoo53nsr7pnYgiLCAiaGVhZGluZyI6ICLmraHov47kvb/nlKggTGFiRW52IiwgImludHJvIjogIkxhYkVudiDngrrlr6bpqZflrqTlvq7nqIvlvI/mj5DkvpvpmpTpm6LnmoQgUHl0aG9uIOeSsOWig+euoeeQhu+8jOWFjeezu+e1seeuoeeQhuWToeasiumZkOOAgeS4jeaxoeafk+ezu+e1seWFqOWfnyBQQVRI44CCIiwgInN0YXR1c19jaGVja2luZyI6ICLmraPlnKjmqqLmn6Xns7vntbHnkrDlooMuLi4iLCAic3RhdHVzX3JlYWR5IjogIuW3sua6luWCmeWwsee3ku+8jOe8uuWwkeeahOWFg+S7tuWwh+WcqOWuieijneaZguiHquWLleS4i+i8ieOAgiIsICJzdGF0dXNfdXYiOiAidXYg5byV5pOOIiwgInN0YXR1c19weSI6ICJQeXRob24gMy4xMisiLCAic3RhdHVzX2V4aXN0aW5nIjogIuaXouaciSBMYWJFbnYiLCAic3RhdHVzX2ZvdW5kIjogIuW3suWFt+WCmSIsICJzdGF0dXNfYXV0byI6ICLlsIfoh6rli5XkuIvovIkiLCAic3RhdHVzX25vbmUiOiAi5bCa5pyq5a6J6KOdIiwgInN0YXR1c191cGdyYWRlIjogIuW3suWuieijne+8iOS/neeVmeizh+aWme+8iSIsICJidG5faW5zdGFsbCI6ICLkuIDpjbXlronoo53vvIjmjqjolqbvvIkiLCAiYnRuX2Fkdl9zaG93IjogIumAsumajuioreWumu+8iOWwiOalre+8iSAgKyIsICJidG5fYWR2X2hpZGUiOiAi6YCy6ZqO6Kit5a6a77yI5bCI5qWt77yJICAtIiwgImJ0bl9sb2dfc2hvdyI6ICLpoa/npLrljbPmmYLml6XoqowgICsiLCAiYnRuX2xvZ19oaWRlIjogIumaseiXj+WNs+aZguaXpeiqjCAgLSIsICJsYmxfZGlyIjogIuWuieijneizh+aWmeWkvu+8miIsICJidG5fYnJvd3NlIjogIueAj+imvS4uLiIsICJjaGtfY2xpIjogIuWDheWuieijneWRveS7pOWIl+aooeW8j++8iENMSe+8jOS4jeWQq+ahjOmdouS7i+mdou+8iSIsICJjaGtfc2hvcnRjdXQiOiAi5bu656uL5qGM6Z2i6IiH6ZaL5aeL5Yqf6IO96KGo5o235b6R77yI54Sh6buR56qX77yJIiwgImNoa19wYXRoIjogIuWwhyBsYWJlbnYg5oyH5Luk5Yqg5YWl5L2/55So6ICFIFBBVEgiLCAibGJsX3ZlciI6ICLmjIflrprniYjmnKzvvIjpgbjloavvvInvvJoiLCAibGJsX3doZWVsIjogIuacrOWcsCB3aGVlbCDmqpTvvIjpgbjloavvvInvvJoiLCAiYnRuX3doZWVsIjogIumBuOaTh+aqlOahiC4uLiIsICJpbnN0YWxsaW5nIjogIuato+WcqOWuieijnSBMYWJFbnbvvIzoq4vnqI3lgJkuLi4iLCAiZG9uZV9vayI6ICLlronoo53lrozmiJDvvIFMYWJFbnYg5bey5Y+v56uL5Y2z5L2/55So44CCIiwgImRvbmVfZmFpbCI6ICLlronoo53lpLHmlZfvvIzoq4vlsZXplovljbPmmYLml6Xoqozmn6XnnIvljp/lm6DjgIIiLCAiY2hrX2xhdW5jaCI6ICLnq4vljbPllZ/li5UgTGFiRW52IiwgImJ0bl9maW5pc2giOiAi5a6M5oiQIiwgImJ0bl9jbG9zZSI6ICLpl5zplokiLCAicGlja19kaXIiOiAi6KuL6YG45pOH6KaB5a6J6KOdIExhYkVudiDnmoTkuIrlsaTos4fmlpnlpL4iLCAicGlja193aGVlbCI6ICLoq4vpgbjmk4cgTGFiRW52IHdoZWVsIOaqlOahiCJ9fQ=='
+::WIZ::$all = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
+::WIZ::$T = $all.$langKey
+::WIZ::$defaultDir = Join-Path $env:LOCALAPPDATA 'LabEnv'
+::WIZ::$script:proc = $null
+::WIZ::$script:logFile = $null
+::WIZ::$script:logPos = [long]0
+::WIZ::$script:advOpen = $false
+::WIZ::$script:logOpen = $false
+::WIZ::$script:finished = $false
+::WIZ::$script:succeeded = $false
+::WIZ::$form = New-Object System.Windows.Forms.Form
+::WIZ::$form.Text = $T.title
+::WIZ::$form.StartPosition = 'CenterScreen'
+::WIZ::$form.FormBorderStyle = 'FixedDialog'
+::WIZ::$form.MaximizeBox = $false
+::WIZ::$form.TopMost = $true
+::WIZ::$form.AutoScaleMode = 'Font'
+::WIZ::$form.ClientSize = New-Object System.Drawing.Size(560, 320)
+::WIZ::$titleFont = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
+::WIZ::$lblTitle = New-Object System.Windows.Forms.Label
+::WIZ::$lblTitle.Text = $T.heading; $lblTitle.Font = $titleFont
+::WIZ::$lblTitle.SetBounds(22, 18, 516, 30)
+::WIZ::$lblIntro = New-Object System.Windows.Forms.Label
+::WIZ::$lblIntro.Text = $T.intro; $lblIntro.SetBounds(22, 52, 516, 40)
+::WIZ::$haveUv = $null -ne (Get-Command uv -ErrorAction SilentlyContinue)
+::WIZ::$havePy = $null -ne (Get-Command py -ErrorAction SilentlyContinue)
+::WIZ::$haveLe = Test-Path (Join-Path $defaultDir 'manager_active_slot.json')
+::WIZ::$uvText = if ($haveUv) { $T.status_found } else { $T.status_auto }
+::WIZ::$pyText = if ($havePy) { $T.status_found } else { $T.status_auto }
+::WIZ::$leText = if ($haveLe) { $T.status_upgrade } else { $T.status_none }
+::WIZ::$lblInv = New-Object System.Windows.Forms.Label
+::WIZ::$lblInv.Text = ($T.status_uv + ': ' + $uvText + '   |   ' + $T.status_py + ': ' + $pyText + '   |   ' + $T.status_existing + ': ' + $leText)
+::WIZ::$lblInv.SetBounds(22, 100, 516, 22)
+::WIZ::$lblInv.ForeColor = [System.Drawing.Color]::DimGray
+::WIZ::$lblStatus = New-Object System.Windows.Forms.Label
+::WIZ::$lblStatus.Text = $T.status_ready; $lblStatus.SetBounds(22, 134, 516, 24)
+::WIZ::$prog = New-Object System.Windows.Forms.ProgressBar
+::WIZ::$prog.SetBounds(22, 162, 516, 18); $prog.Style = 'Blocks'; $prog.Value = 0
+::WIZ::$btnInstall = New-Object System.Windows.Forms.Button
+::WIZ::$btnInstall.Text = $T.btn_install; $btnInstall.SetBounds(22, 194, 516, 44)
+::WIZ::$btnInstall.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+::WIZ::$chkLaunch = New-Object System.Windows.Forms.CheckBox
+::WIZ::$chkLaunch.Text = $T.chk_launch; $chkLaunch.Checked = $true; $chkLaunch.Visible = $false
+::WIZ::$chkLaunch.SetBounds(22, 246, 320, 24)
+::WIZ::$btnAdv = New-Object System.Windows.Forms.Button
+::WIZ::$btnAdv.Text = $T.btn_adv_show; $btnAdv.SetBounds(22, 276, 210, 28)
+::WIZ::$btnLog = New-Object System.Windows.Forms.Button
+::WIZ::$btnLog.Text = $T.btn_log_show; $btnLog.SetBounds(242, 276, 160, 28)
+::WIZ::$btnFinish = New-Object System.Windows.Forms.Button
+::WIZ::$btnFinish.Text = $T.btn_close; $btnFinish.SetBounds(428, 276, 110, 28)
+::WIZ::$pnlAdv = New-Object System.Windows.Forms.Panel
+::WIZ::$pnlAdv.SetBounds(22, 316, 516, 166); $pnlAdv.Visible = $false; $pnlAdv.BorderStyle = 'FixedSingle'
+::WIZ::$lblDir = New-Object System.Windows.Forms.Label; $lblDir.Text = $T.lbl_dir; $lblDir.SetBounds(10, 12, 130, 22)
+::WIZ::$txtDir = New-Object System.Windows.Forms.TextBox; $txtDir.Text = $defaultDir; $txtDir.SetBounds(142, 10, 276, 24)
+::WIZ::$btnDir = New-Object System.Windows.Forms.Button; $btnDir.Text = $T.btn_browse; $btnDir.SetBounds(424, 9, 80, 25)
+::WIZ::$chkCli = New-Object System.Windows.Forms.CheckBox; $chkCli.Text = $T.chk_cli; $chkCli.SetBounds(12, 42, 480, 22)
+::WIZ::$chkShortcut = New-Object System.Windows.Forms.CheckBox; $chkShortcut.Text = $T.chk_shortcut; $chkShortcut.Checked = $true; $chkShortcut.SetBounds(12, 66, 480, 22)
+::WIZ::$chkPath = New-Object System.Windows.Forms.CheckBox; $chkPath.Text = $T.chk_path; $chkPath.Checked = $true; $chkPath.SetBounds(12, 90, 480, 22)
+::WIZ::$lblVer = New-Object System.Windows.Forms.Label; $lblVer.Text = $T.lbl_ver; $lblVer.SetBounds(10, 118, 130, 22)
+::WIZ::$txtVer = New-Object System.Windows.Forms.TextBox; $txtVer.SetBounds(142, 115, 110, 24)
+::WIZ::$lblWhl = New-Object System.Windows.Forms.Label; $lblWhl.Text = $T.lbl_wheel; $lblWhl.SetBounds(10, 142, 130, 20)
+::WIZ::$txtWhl = New-Object System.Windows.Forms.TextBox; $txtWhl.SetBounds(142, 139, 276, 22)
+::WIZ::$btnWhl = New-Object System.Windows.Forms.Button; $btnWhl.Text = $T.btn_wheel; $btnWhl.SetBounds(424, 138, 80, 24)
+::WIZ::$pnlAdv.Controls.AddRange(@($lblDir,$txtDir,$btnDir,$chkCli,$chkShortcut,$chkPath,$lblVer,$txtVer,$lblWhl,$txtWhl,$btnWhl))
+::WIZ::$txtLog = New-Object System.Windows.Forms.TextBox
+::WIZ::$txtLog.Multiline = $true; $txtLog.ReadOnly = $true; $txtLog.ScrollBars = 'Vertical'
+::WIZ::$txtLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
+::WIZ::$txtLog.Visible = $false
+::WIZ::$form.Controls.AddRange(@($lblTitle,$lblIntro,$lblInv,$lblStatus,$prog,$btnInstall,$chkLaunch,$btnAdv,$btnLog,$btnFinish,$pnlAdv,$txtLog))
+::WIZ::function Update-Layout {
+::WIZ::  $y = 316
+::WIZ::  if ($script:advOpen) { $pnlAdv.Top = $y; $pnlAdv.Visible = $true; $y += 176 } else { $pnlAdv.Visible = $false }
+::WIZ::  if ($script:logOpen) { $txtLog.SetBounds(22, $y, 516, 170); $txtLog.Visible = $true; $y += 180 } else { $txtLog.Visible = $false }
+::WIZ::  $form.ClientSize = New-Object System.Drawing.Size(560, $y)
+::WIZ::}
+::WIZ::$btnAdv.Add_Click({ $script:advOpen = -not $script:advOpen; $btnAdv.Text = if ($script:advOpen) { $T.btn_adv_hide } else { $T.btn_adv_show }; Update-Layout })
+::WIZ::$btnLog.Add_Click({ $script:logOpen = -not $script:logOpen; $btnLog.Text = if ($script:logOpen) { $T.btn_log_hide } else { $T.btn_log_show }; Update-Layout })
+::WIZ::$btnDir.Add_Click({ $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $T.pick_dir; if ($d.ShowDialog($form) -eq 'OK') { $txtDir.Text = Join-Path $d.SelectedPath 'LabEnv' } })
+::WIZ::$btnWhl.Add_Click({ $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $T.pick_wheel; $d.Filter = 'Python wheel (*.whl)|*.whl|All files (*.*)|*.*'; if ($d.ShowDialog($form) -eq 'OK') { $txtWhl.Text = $d.FileName } })
+::WIZ::$timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 80
+::WIZ::$timer.Add_Tick({
+::WIZ::  if ($script:logFile -and (Test-Path $script:logFile)) {
+::WIZ::    try {
+::WIZ::      $fs = New-Object IO.FileStream($script:logFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+::WIZ::      if ($fs.Length -gt $script:logPos) {
+::WIZ::        [void]$fs.Seek($script:logPos, [IO.SeekOrigin]::Begin)
+::WIZ::        $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8, $false)
+::WIZ::        $chunk = $sr.ReadToEnd()
+::WIZ::        $script:logPos = $fs.Position
+::WIZ::        $sr.Dispose()
+::WIZ::        if ($chunk) { $txtLog.AppendText($chunk) }
+::WIZ::      } else { $fs.Dispose() }
+::WIZ::    } catch {}
+::WIZ::  }
+::WIZ::  if ($script:proc -ne $null -and $script:proc.HasExited) {
+::WIZ::    $timer.Stop()
+::WIZ::    if ($script:logFile -and (Test-Path $script:logFile)) {
+::WIZ::      try {
+::WIZ::        $fs = New-Object IO.FileStream($script:logFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+::WIZ::        if ($fs.Length -gt $script:logPos) {
+::WIZ::          [void]$fs.Seek($script:logPos, [IO.SeekOrigin]::Begin)
+::WIZ::          $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8, $false)
+::WIZ::          $chunk = $sr.ReadToEnd()
+::WIZ::          $sr.Dispose()
+::WIZ::          if ($chunk) { $txtLog.AppendText($chunk) }
+::WIZ::        } else { $fs.Dispose() }
+::WIZ::      } catch {}
+::WIZ::      Remove-Item -LiteralPath $script:logFile -Force -ErrorAction SilentlyContinue
+::WIZ::    }
+::WIZ::    $rc = $script:proc.ExitCode
+::WIZ::    $prog.Style = 'Blocks'; $prog.Value = if ($rc -eq 0) { 100 } else { 0 }
+::WIZ::    $script:finished = $true; $script:succeeded = ($rc -eq 0)
+::WIZ::    if ($rc -eq 0) {
+::WIZ::      $lblStatus.Text = $T.done_ok
+::WIZ::      $chkLaunch.Visible = (-not $chkCli.Checked)
+::WIZ::      $btnFinish.Text = $T.btn_finish
+::WIZ::    } else {
+::WIZ::      $lblStatus.Text = $T.done_fail
+::WIZ::      $script:logOpen = $true; $btnLog.Text = $T.btn_log_hide; Update-Layout
+::WIZ::      $btnInstall.Enabled = $true
+::WIZ::    }
+::WIZ::    $btnFinish.Enabled = $true
+::WIZ::    $script:proc = $null
+::WIZ::  }
+::WIZ::})
+::WIZ::$btnInstall.Add_Click({
+::WIZ::  $btnInstall.Enabled = $false; $btnFinish.Enabled = $false
+::WIZ::  $lblStatus.Text = $T.installing; $prog.Style = 'Marquee'; $prog.MarqueeAnimationSpeed = 25
+::WIZ::  $argsList = @(('"' + $Installer + '"'), '/Y', '/DIR', ('"' + $txtDir.Text.Trim() + '"'))
+::WIZ::  if ($chkCli.Checked) { $argsList += '/CLI' } else { $argsList += '/GUI' }
+::WIZ::  if (-not $chkShortcut.Checked) { $argsList += '/NOSHORTCUT' }
+::WIZ::  if (-not $chkPath.Checked) { $argsList += '/NOPATH' }
+::WIZ::  if ($txtVer.Text.Trim()) { $argsList += @('/VERSION', ('"' + $txtVer.Text.Trim() + '"')) }
+::WIZ::  if ($txtWhl.Text.Trim()) { $argsList += @('/WHEEL', ('"' + $txtWhl.Text.Trim() + '"')) }
+::WIZ::  $txtLog.Clear(); $script:logPos = [long]0
+::WIZ::  $script:logFile = Join-Path $env:TEMP ('labenv-install-' + [guid]::NewGuid().ToString('N') + '.log')
+::WIZ::  $inner = ($argsList -join ' ') + ' > "' + $script:logFile + '" 2>&1'
+::WIZ::  $psi = New-Object System.Diagnostics.ProcessStartInfo
+::WIZ::  $psi.FileName = 'cmd.exe'
+::WIZ::  $psi.Arguments = '/s /c "' + $inner + '"'
+::WIZ::  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+::WIZ::  $p = New-Object System.Diagnostics.Process; $p.StartInfo = $psi
+::WIZ::  [void]$p.Start()
+::WIZ::  $script:proc = $p; $timer.Start()
+::WIZ::})
+::WIZ::$btnFinish.Add_Click({
+::WIZ::  if ($script:succeeded -and $chkLaunch.Visible -and $chkLaunch.Checked) {
+::WIZ::    $guiCmd = Join-Path $txtDir.Text.Trim() 'bin\labenv-gui.cmd'
+::WIZ::    if (Test-Path $guiCmd) { Start-Process -FilePath $guiCmd -WindowStyle Hidden }
+::WIZ::  }
+::WIZ::  $form.Close()
+::WIZ::})
+::WIZ::[void]$form.ShowDialog()
+::WIZ::exit 0

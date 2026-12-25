@@ -109,6 +109,8 @@ class DiscoveredManifest:
     preserve_paths: tuple[str, ...] = ()
     healthcheck_args: tuple[str, ...] = ()
     extension_api_version: str | None = None
+    env_group: str | None = None
+    env_group_key: str | None = None
 
 
 @dataclass(frozen=True)

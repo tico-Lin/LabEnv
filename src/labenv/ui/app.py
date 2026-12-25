@@ -44,23 +44,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     ns = parser.parse_args(list(argv) if argv is not None else None)
 
-    configure_high_dpi()
-    app = QApplication([sys.argv[0]])
-    app.setApplicationName(APP_NAME)
-    app.setApplicationVersion(__version__)
+    try:
+        configure_high_dpi()
+        app = QApplication([sys.argv[0]])
+        app.setApplicationName(APP_NAME)
+        app.setApplicationVersion(__version__)
 
-    broker = LabEnvBroker(data_root=ns.data_dir)
-    theme_manager = ThemeManager(initial_mode=broker.settings.theme)
-    theme_manager.apply()
+        broker = LabEnvBroker(data_root=ns.data_dir)
+        theme_manager = ThemeManager(initial_mode=broker.settings.theme)
+        theme_manager.apply()
 
-    language_manager = LanguageManager(initial_mode=ns.lang or broker.settings.language)
-    language_manager.apply()
+        language_manager = LanguageManager(initial_mode=ns.lang or broker.settings.language)
+        language_manager.apply()
 
-    window = MainWindow(broker, theme_manager, language_manager=language_manager)
-    # Defensive last-resort cleanup on forced application quit.
-    app.aboutToQuit.connect(window.task_runner.cancel_all)
-    window.show()
-    return int(app.exec())
+        window = MainWindow(broker, theme_manager, language_manager=language_manager)
+        # Defensive last-resort cleanup on forced application quit.
+        app.aboutToQuit.connect(window.task_runner.cancel_all)
+        window.show()
+        return int(app.exec())
+    except Exception as exc:
+        import traceback
+        from labenv.core.launcher import report_gui_crash
+        from labenv.core.paths import DataPaths
+
+        data_root = DataPaths.resolve(ns.data_dir).root
+        report_gui_crash(data_root, str(exc), traceback.format_exc())
+        return 1
 
 
 if __name__ == "__main__":

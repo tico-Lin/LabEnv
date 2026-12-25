@@ -353,6 +353,63 @@ class Registry:
                     f"Cannot delete environment '{env_id}' while apps or extensions are still bound to it."
                 ) from exc
 
+    def transfer_environment_bindings(
+        self,
+        source_env_id: str,
+        target_env_id: str,
+        *,
+        delete_source_row: bool = False,
+    ) -> tuple[int, int, int]:
+        """Atomically move apps, extensions, and claims from source_env_id to target_env_id."""
+        if source_env_id == target_env_id:
+            raise ValidationError("Source and target environments must be different.")
+        now = _utc_now()
+        with self._write_tx() as conn:
+            for eid in (source_env_id, target_env_id):
+                if conn.execute(
+                    "SELECT 1 FROM environments WHERE env_id = ?", (eid,)
+                ).fetchone() is None:
+                    raise EnvNotFoundError(f"Environment '{eid}' is not registered.")
+
+            apps_cur = conn.execute(
+                "UPDATE apps SET env_id = ?, updated_at = ? WHERE env_id = ?",
+                (target_env_id, now, source_env_id),
+            )
+            exts_cur = conn.execute(
+                "UPDATE extensions SET env_id = ?, updated_at = ? WHERE env_id = ?",
+                (target_env_id, now, source_env_id),
+            )
+
+            # Deduplicate claims on (target_env_id, owner_type, owner_id, normalized_name).
+            src_claims = conn.execute(
+                "SELECT claim_id, owner_type, owner_id, normalized_name, specifier, source "
+                "FROM requirement_claims WHERE env_id = ?",
+                (source_env_id,),
+            ).fetchall()
+            claims_moved = 0
+            for row in src_claims:
+                dup = conn.execute(
+                    "SELECT 1 FROM requirement_claims "
+                    "WHERE env_id = ? AND owner_type = ? AND owner_id = ? AND normalized_name = ?",
+                    (target_env_id, row["owner_type"], row["owner_id"], row["normalized_name"]),
+                ).fetchone()
+                if dup is None:
+                    conn.execute(
+                        "UPDATE requirement_claims SET env_id = ? WHERE claim_id = ?",
+                        (target_env_id, row["claim_id"]),
+                    )
+                    claims_moved += 1
+                else:
+                    conn.execute(
+                        "DELETE FROM requirement_claims WHERE claim_id = ?",
+                        (row["claim_id"],),
+                    )
+
+            if delete_source_row:
+                conn.execute("DELETE FROM environments WHERE env_id = ?", (source_env_id,))
+
+            return int(apps_cur.rowcount or 0), int(exts_cur.rowcount or 0), claims_moved
+
     # ------------------------------------------------------------------
     # Logical Micro-Apps (Non-Path Primary Key + Anti-Duplicate Guard)
     # ------------------------------------------------------------------

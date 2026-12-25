@@ -114,6 +114,67 @@ class AppsViewModel(QObject):
             on_error=_on_err,
         )
 
+    def provision_target(
+        self,
+        target_path: Path,
+        *,
+        app_id: str | None = None,
+        display_name: str | None = None,
+        existing_env_id: str | None = None,
+        env_group: str | None = None,
+        env_group_key: str | None = None,
+        cwd_policy: CwdPolicy | None = None,
+        extra_dependencies: Sequence[str] = (),
+        sync_dependencies: bool = True,
+        allow_drift: bool = False,
+        extra_uv_args: Sequence[str] = (),
+    ) -> str:
+        from labenv.core.provisioner import execute_auto_provision, plan_auto_provision
+
+        def _work(ctx: TaskContext):
+            plan = plan_auto_provision(
+                self.broker,
+                target_path,
+                app_id=app_id,
+                display_name=display_name,
+                existing_env_id=existing_env_id,
+                env_group=env_group,
+                env_group_key=env_group_key,
+            )
+            return execute_auto_provision(
+                self.broker,
+                plan,
+                cwd_policy=cwd_policy,
+                extra_dependencies=extra_dependencies,
+                sync_dependencies=sync_dependencies,
+                allow_drift=allow_drift,
+                extra_uv_args=extra_uv_args,
+                on_output=ctx.stdout_callback(),
+                cancel_token=ctx.cancel_token,
+            )
+
+        def _on_ok(res) -> None:
+            app_rec, created, _dep_plan = res
+            key = "vm.status.bound" if created else "vm.status.reused"
+            self.status_message.emit(self._t(key, app_id=app_rec.app_id, env_id=app_rec.env_id))
+            self.refresh()
+
+        def _on_err(exc: Exception) -> None:
+            if isinstance(exc, DuplicateAppError):
+                self.duplicate_app_detected.emit(exc, target_path)
+            elif isinstance(exc, DependencyConflictError):
+                report = self.broker.resolver.format_conflict_report(exc)
+                self.conflict_detected.emit(exc, report)
+            else:
+                self.error_occurred.emit(str(exc))
+
+        return self.tasks.submit(
+            self._t("vm.task.bind_app", name=app_id or target_path.name),
+            _work,
+            on_success=_on_ok,
+            on_error=_on_err,
+        )
+
     def relocate_app(self, app_id: str, new_target_path: Path) -> str:
         def _work(_ctx: TaskContext):
             return self.broker.relocate_app(app_id, new_target_path)
