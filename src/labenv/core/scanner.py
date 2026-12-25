@@ -169,11 +169,17 @@ def _should_skip_entry(entry: os.DirEntry[str], *, is_windows: bool) -> bool:
     return False
 
 
-def _is_skipped_dir_path(path: Path) -> bool:
+def _is_skipped_dir_path(path: Path, *, root: Path | None = None) -> bool:
     name_low = path.name.lower()
     if name_low in SKIP_DIRS_LOWER:
         return True
-    parts_low = [p.lower() for p in path.parts]
+    rel = path
+    if root is not None:
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            rel = path
+    parts_low = [p.lower() for p in rel.parts]
     for i in range(len(parts_low) - 2):
         if parts_low[i] == "appdata" and parts_low[i + 1] == "local" and parts_low[i + 2] == "temp":
             return True
@@ -1216,7 +1222,7 @@ def scan_environments(
                             if _should_skip_entry(entry, is_windows=win):
                                 continue
                             child = Path(entry.path)
-                            if _is_skipped_dir_path(child):
+                            if _is_skipped_dir_path(child, root=root):
                                 continue
                             children.append(child)
                         except OSError:
