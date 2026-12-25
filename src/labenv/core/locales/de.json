@@ -1,61 +1,49 @@
 {
   "app.window_title": "{name} {version} - Python-Umgebungs- und Micro-App-Verwaltung",
   "app.brand_subtitle": "uv-Verwaltung v{version}",
-
   "nav.apps": "Micro-Apps",
   "nav.envs": "Umgebungen",
   "nav.updates": "Updates",
-
   "theme.label": "Erscheinungsbild",
   "theme.system": "System",
   "theme.light": "Hell",
   "theme.dark": "Dunkel",
-
   "lang.label": "Sprache",
   "lang.system": "System (Auto)",
-
   "status.ready": "Bereit",
   "status.active_tasks": "Aktive Aufgaben: {count}",
   "status.error_prefix": "Fehler: {message}",
-
   "common.cancel": "Abbrechen",
   "common.close": "Schließen",
   "common.refresh": "Aktualisieren",
   "common.yes": "Ja",
   "common.no": "Nein",
   "common.tier_label": "Tier {tier}",
-
   "action.added": "HINZUGEFÜGT",
   "action.upgraded": "AKTUALISIERT",
   "action.downgraded": "ZURÜCKGESTUFT",
   "action.removed": "ENTFERNT",
   "action.reinstalled": "NEU INSTALLIERT",
-
   "role.claimed": "ANGEFORDERT",
   "role.transitive": "TRANSITIV",
   "role.orphan": "VERWAIST",
-
   "req_status.satisfied": "ERFÜLLT",
   "req_status.missing": "FEHLT",
   "req_status.version_mismatch": "VERSIONSKONFLIKT",
-
   "env_status.ready": "BEREIT",
   "env_status.mutating": "SYNCHRONISIERT",
   "env_status.broken": "FEHLERHAFT",
   "env.managed_centralized": "Zentral verwaltet",
   "env.managed_adopted": "Übernommen",
-
   "update_status.update_available": "UPDATE VERFÜGBAR",
   "update_status.up_to_date": "AKTUELL",
   "update_status.offline": "OFFLINE",
   "update_status.rate_limited": "RATE-LIMIT",
   "update_status.no_repo": "KEIN REPO",
   "update_status.not_checked": "NICHT GEPRÜFT",
-
   "target_type.manager": "MANAGER",
   "target_type.extension": "ERWEITERUNG",
   "target_type.app": "APP",
-
   "terminal.title": "Ausgabekonsole",
   "terminal.idle": "Leerlauf",
   "terminal.running": "Läuft ({count} aktiv)",
@@ -66,7 +54,6 @@
   "terminal.task_done": "[AUFGABE FERTIG] {title}\n",
   "terminal.task_failed": "[AUFGABE FEHLGESCHLAGEN] {title}: {error}\n",
   "terminal.cancelling": "[ABBRUCH] {title}...\n",
-
   "apps.title": "Micro-Apps",
   "apps.search_placeholder": "Nach app_id, Name oder Umgebung filtern...",
   "apps.bind_btn": "Micro-App binden",
@@ -95,7 +82,6 @@
   "apps.pick_relocate_title": "Neuen Ordner für '{app_id}' wählen",
   "apps.unbind_title": "Micro-App lösen",
   "apps.unbind_body": "'{app_id}' von LabEnv lösen? Quelldateien und app_data bleiben erhalten.",
-
   "envs.title": "Umgebungen & 3-Ebenen-Paketverwaltung",
   "envs.create_btn": "Venv erstellen",
   "envs.adopt_btn": "Venv übernehmen",
@@ -124,7 +110,6 @@
   "envs.host_col.name": "Host-Paket",
   "envs.host_col.version": "Version",
   "envs.pick_adopt_title": "Vorhandenes virtuelles Umgebungsverzeichnis wählen",
-
   "updates.title": "Kontrollierte 3-Ebenen-Updates (GitHub)",
   "updates.check_all_btn": "Alle prüfen",
   "updates.force_check_btn": "Auswahl erzwingen",
@@ -144,7 +129,6 @@
   "updates.warnings_title": "Update mit Hinweisen abgeschlossen",
   "updates.rollback_title": "Rollback bestätigen",
   "updates.rollback_body": "{target_type}:{target_id} auf den vorherigen erhaltenen Release-Slot zurücksetzen?",
-
   "dialog.create_env.title": "Isolierte virtuelle Umgebung erstellen",
   "dialog.create_env.adopt_title": "Bestehende virtuelle Umgebung übernehmen",
   "dialog.create_env.env_id": "Env-ID:",
@@ -156,7 +140,6 @@
   "dialog.create_env.valid_id": "Gültige kebab-case Umgebungs-ID.",
   "dialog.create_env.ok_create": "Venv erstellen",
   "dialog.create_env.ok_adopt": "Venv übernehmen",
-
   "dialog.bind.title": "Micro-App binden",
   "dialog.bind.path_placeholder": ".py-Skript (Tier 1) oder App-Ordner (Tier 2/3) wählen...",
   "dialog.bind.file_btn": "Datei...",
@@ -187,13 +170,11 @@
   "dialog.bind.extra_deps_placeholder": "Optionale PEP-508-Abhängigkeiten (eine pro Zeile)",
   "dialog.bind.sync_check": "Abhängigkeiten automatisch prüfen und in Ziel-Venv übertragen",
   "dialog.bind.ok_btn": "Micro-App binden",
-
   "dialog.dup.title": "Doppelte logische App-ID blockiert",
   "dialog.dup.banner": "Die logische app_id '{app_id}' ist bereits gebunden.\nLabEnv blockiert doppelte Registrierungen zum Schutz von Identität und Nutzerdaten.",
   "dialog.dup.details": "Bestehender Pfad: {existing}\nEingehender Pfad: {incoming}\n\nWählen Sie 'Bindung verschieben', wenn Sie die App verschoben/umbenannt haben (behält Umgebung, Anforderungen, Erweiterungen und app_data), oder 'Bestehende behalten'.",
   "dialog.dup.keep_btn": "Bestehende behalten",
   "dialog.dup.relocate_btn": "Bindung verschieben",
-
   "dialog.conflict.title": "Abhängigkeitskonflikt blockiert",
   "dialog.conflict.banner": "Vorgang für Umgebung '{env_id}' blockiert.\nBestehende Pakete wurden nicht überschrieben.",
   "dialog.conflict.claims_header": "Widersprüchliche Anforderungen",
@@ -202,7 +183,6 @@
   "dialog.conflict.col.specifier": "Spezifikation",
   "dialog.conflict.diag_header": "Resolver-Diagnose",
   "dialog.conflict.isolate_btn": "Eigene isolierte Venv erstellen...",
-
   "dialog.drift.title": "Paketversionsänderungen bestätigen",
   "dialog.drift.banner": "Die Synchronisierung von '{env_id}' ändert bestehende Pakete.\nPrüfen Sie die exakten Unterschiede vor der Freigabe.",
   "dialog.drift.col.package": "Paket",
@@ -210,7 +190,6 @@
   "dialog.drift.col.current": "Aktuell",
   "dialog.drift.col.target": "Ziel",
   "dialog.drift.approve_btn": "Genehmigen & anwenden",
-
   "dialog.download.title": "Update verfügbar - {target_id}",
   "dialog.download.header": "{target_type}: {target_id}  ({current} -> {latest})",
   "dialog.download.unversioned": "unversioniert",
@@ -222,7 +201,6 @@
   "dialog.download.no_notes": "(Keine Versionshinweise angegeben.)",
   "dialog.download.unverified_check": "Mir ist bewusst, dass diesem Release eine SHA-256-Prüfung fehlt, und ich erlaube den Staging-Download.",
   "dialog.download.ok_btn": "Herunterladen & im Staging prüfen",
-
   "dialog.consent.title": "Update genehmigen - {target_id}",
   "dialog.consent.conflict_summary": "Update {target_id} ({current} -> {new_version}) ist wegen Abhängigkeitskonflikten BLOCKIERT.",
   "dialog.consent.verified_summary": "SHA-256 bestätigt: {asset}\nPrüfsumme: {digest}... | Version: {current} -> {new_version}",
@@ -240,11 +218,9 @@
   "dialog.consent.rollback_note": "Der vorherige Versions-Slot bleibt für ein sofortiges Rollback erhalten; isolierte Nutzerdaten (app_data) bleiben unverändert.",
   "dialog.consent.decline_btn": "Ablehnen & verwerfen",
   "dialog.consent.apply_btn": "Genehmigen & anwenden",
-
   "dialog.close.title": "Aktive Aufgaben laufen noch",
   "dialog.close.body": "Folgende Hintergrundaufgaben oder verwaltete Micro-Apps laufen noch:\n\n{listing}\n\nDas Schließen von LabEnv bricht diese Aufgaben ab und beendet alle Kindprozesse sauber. Trotzdem schließen?",
   "dialog.close.running_app": "Laufende Micro-App: {app_id}",
-
   "vm.task.bind_app": "Micro-App binden ({name})",
   "vm.task.relocate_app": "'{app_id}' verschieben",
   "vm.task.mount_ext": "Erweiterung einbinden ({name})",
@@ -261,7 +237,6 @@
   "vm.task.apply_update": "Update {target_id} -> {version} anwenden",
   "vm.task.rollback_update": "Rollback {target_type}:{target_id}",
   "vm.task.prune_slots": "Alte Slots für {target_id} bereinigen",
-
   "vm.status.bound": "'{app_id}' -> Venv '{env_id}' gebunden.",
   "vm.status.reused": "Bestehende Bindung für '{app_id}' wiederverwendet -> Venv '{env_id}'.",
   "vm.status.relocated": "'{app_id}' verschoben -> {path}",
@@ -278,7 +253,6 @@
   "vm.status.discarded": "Staging-Update für '{target_id}' verworfen.",
   "vm.status.rolled_back": "{target_type}:{target_id} zurückgesetzt -> {version}.",
   "vm.status.pruned": "{pruned} alte(r) Slot(s) gelöscht; {deferred} aktive(r) zurückgestellt.",
-
   "cli.error.missing_gui": "FEHLER: PySide6-Essentials ist nicht installiert. Installation: uv pip install 'labenv[gui]'",
   "cli.error.prefix": "FEHLER: {error}",
   "cli.error.confirm_required": "BESTÄTIGUNG ERFORDERLICH: {error}",
@@ -290,5 +264,36 @@
   "cli.app.relocated": "'{app_id}' verschoben -> {root} ({entry})",
   "cli.sync.up_to_date": "Umgebung '{env_id}' ist bereits aktuell.",
   "cli.update.rolled_back": "{target_type}:{target_id} zurückgesetzt -> {version} ({slot})",
-  "cli.update.pruned": "{pruned} Slot(s) bereinigt; {deferred} aktive(r) zurückgestellt."
+  "cli.update.pruned": "{pruned} Slot(s) bereinigt; {deferred} aktive(r) zurückgestellt.",
+  "envs.scan_btn": "Vorhandene Umgebungen suchen",
+  "scan.title": "Vorhandene Umgebungen suchen",
+  "scan.hint": "Der Schnellscan liest nur pyvenv.cfg und den Speicherverbrauch. Pakete werden erst auf Wunsch geladen, Umgebungen erst auf Wunsch übernommen.",
+  "scan.run_btn": "Ordner wählen und scannen",
+  "scan.pick_root": "Ordner zum Scannen auswählen",
+  "scan.scanning": "Scan läuft...",
+  "scan.col.path": "Pfad",
+  "scan.col.python": "Python",
+  "scan.col.size": "Größe (MiB)",
+  "scan.col.state": "Status",
+  "scan.state.ok": "Intakt",
+  "scan.state.broken": "Defekt",
+  "scan.state.blocked": "Blockiert (innerhalb der Manager-Laufzeit)",
+  "scan.summary": "{count} Umgebung(en) gefunden, insgesamt {size} MiB.",
+  "scan.none": "Keine virtuellen Umgebungen gefunden.",
+  "scan.adopt_btn": "Auswahl übernehmen",
+  "scan.adopted": "Umgebung '{env_id}' übernommen.",
+  "scan.packages_btn": "Pakete laden",
+  "scan.prune_btn": "uv-Cache bereinigen",
+  "scan.prune_done": "uv-Cache bereinigt (nur ungenutzte Einträge).",
+  "scan.error": "Vorgang fehlgeschlagen: {message}",
+  "offline.label": "Offline-Modus",
+  "offline.tooltip": "Erzwingt uv --offline und überspringt alle GitHub-Anfragen.",
+  "offline.status_on": "Offline-Modus aktiviert.",
+  "offline.status_off": "Offline-Modus deaktiviert.",
+  "doctor.export_btn": "Diagnose exportieren",
+  "doctor.export_title": "Diagnose exportieren",
+  "doctor.exported": "Diagnose nach {path} geschrieben (Token geschwärzt).",
+  "cli.scan.none": "Keine virtuellen Umgebungen gefunden.",
+  "cli.cache.pruned": "uv-Cache bereinigt (nur ungenutzte Einträge).",
+  "cli.doctor.exported": "Diagnose nach {path} geschrieben"
 }

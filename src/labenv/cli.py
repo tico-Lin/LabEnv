@@ -42,6 +42,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Display language (overrides LABENV_LANG and settings.json).",
     )
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Offline mode: pass --offline to uv and skip all GitHub requests.",
+    )
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -63,6 +68,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
     env_pkgs = env_sub.add_parser("packages", help="Inspect packages installed in an environment.")
     env_pkgs.add_argument("env_id", help="Environment ID.")
+
+    env_scan = env_sub.add_parser("scan", help="Scan for existing virtual environments (read-only).")
+    env_scan.add_argument("paths", nargs="*", type=Path, help="Root directories to scan.")
+    env_scan.add_argument("--depth", type=int, default=4, help="Maximum directory depth.")
+    env_scan.add_argument("--no-size", action="store_true", help="Skip disk usage measurement.")
+
+    env_sub.add_parser("cache-prune", help="Run 'uv cache prune' (removes unused cache entries only).")
+
+    # doctor
+    doc_p = sub.add_parser("doctor", help="Print a redacted diagnostics report.")
+    doc_p.add_argument("--export", type=Path, default=None, help="Write the JSON report to this file.")
 
     # bind
     bind_p = sub.add_parser("bind", help="Bind a micro-app (single .py file or directory) to an env.")
@@ -179,6 +195,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         broker = LabEnvBroker(data_root=ns.data_dir)
+        if ns.offline:
+            broker.set_offline_mode(True)
         i18n = _resolve_cli_i18n(ns.lang, broker.settings.language)
 
         if ns.command == "env":
@@ -227,6 +245,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(
                         i18n.t("cli.env.adopted", env_id=rec.env_id, path=rec.venv_path)
                     )
+                return 0
+
+            if ns.env_cmd == "scan":
+                from labenv.core.scanner import scan_environments
+
+                found = scan_environments(
+                    ns.paths or None, max_depth=ns.depth, with_size=not ns.no_size
+                )
+                if ns.as_json:
+                    print(json.dumps([e.to_dict() for e in found], ensure_ascii=False))
+                elif not found:
+                    print(i18n.t("cli.scan.none"))
+                else:
+                    for e in found:
+                        state = "broken" if e.broken else "ok"
+                        print(
+                            f"{e.path}\tPython {e.python_version or '?'}\t"
+                            f"{e.disk_bytes // 1024} KiB\t[{state}]"
+                        )
+                return 0
+
+            if ns.env_cmd == "cache-prune":
+                out = broker.uv.cache_prune()
+                print(json.dumps({"output": out}) if ns.as_json else i18n.t("cli.cache.pruned"))
                 return 0
 
             if ns.env_cmd == "list":
@@ -397,6 +439,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 on_stderr=lambda line: sys.stderr.write(line),
             )
             return result.returncode
+
+        if ns.command == "doctor":
+            from labenv.core import doctor
+
+            report = doctor.collect_report(broker)
+            if ns.export is not None:
+                dest = doctor.export_report(report, ns.export)
+                print(i18n.t("cli.doctor.exported", path=dest))
+            elif ns.as_json:
+                print(doctor.render_json(report))
+            else:
+                print(doctor.render_text(report))
+            return 0
 
         if ns.command == "inspect-host":
             pythons = broker.resolver.inspect_host_pythons()

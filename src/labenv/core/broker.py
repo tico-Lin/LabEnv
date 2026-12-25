@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from labenv.core.config import Settings
 from labenv.core.errors import (
@@ -53,6 +53,7 @@ class LabEnvBroker:
         data_root: Path | str | None = None,
         uv_binary: Path | str | None = None,
         github_client: GitHubReleaseClient | None = None,
+        self_update_spawner: Callable[..., Any] | None = None,
     ) -> None:
         self.paths = DataPaths.resolve(data_root)
         self.paths.ensure_layout()
@@ -74,7 +75,16 @@ class LabEnvBroker:
             active_processes=self.active_processes,
             resolver=self.resolver,
             github=github_client,
+            self_update_spawner=self_update_spawner,
         )
+        self.uv.offline = self.settings.offline_mode
+
+    def set_offline_mode(self, flag: bool, *, persist: bool = False) -> None:
+        """Toggle explicit offline mode: uv gets --offline and GitHub is never contacted."""
+        self.settings.offline_mode = bool(flag)
+        self.uv.offline = bool(flag)
+        if persist:
+            self.settings.save(self.paths.settings_json)
 
     # ------------------------------------------------------------------
     # Centralized Virtual Environment Lifecycle

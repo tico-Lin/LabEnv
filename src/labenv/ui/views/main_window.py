@@ -3,11 +3,14 @@ and closeEvent lifecycle protection against orphan subprocesses."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QGuiApplication
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -165,6 +168,16 @@ class MainWindow(QMainWindow):
         self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
         sb_lay.addWidget(self.lang_combo)
 
+        # Offline mode toggle and diagnostics export
+        self.offline_check = QCheckBox(self._t("offline.label"))
+        self.offline_check.setChecked(bool(broker.settings.offline_mode))
+        self.offline_check.toggled.connect(self._on_offline_toggled)
+        sb_lay.addWidget(self.offline_check)
+
+        self.export_diag_btn = QPushButton(self._t("doctor.export_btn"))
+        self.export_diag_btn.clicked.connect(self.export_diagnostics)
+        sb_lay.addWidget(self.export_diag_btn)
+
         outer.addWidget(sidebar)
 
         # Right side: vertical splitter (Stacked Views + Throttled Terminal Drawer)
@@ -270,8 +283,42 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _on_offline_toggled(self, flag: bool) -> None:
+        self.broker.set_offline_mode(flag, persist=False)
+        try:
+            self.broker.settings.save(self.broker.paths.settings_json)
+        except Exception:
+            pass
+        self._show_status(self._t("offline.status_on" if flag else "offline.status_off"))
+        self.updates_vm.refresh_targets()
+
+    def export_diagnostics(self, dest: Path | str | None = None) -> Path | None:
+        """Write a redacted diagnostics JSON file (Qt DPI info is attached here)."""
+        from labenv.core import doctor
+
+        if dest is None:
+            chosen, _ = QFileDialog.getSaveFileName(
+                self, self._t("doctor.export_title"), "labenv-diagnostics.json", "JSON (*.json)"
+            )
+            if not chosen:
+                return None
+            dest = chosen
+        screen = QGuiApplication.primaryScreen()
+        extra = {
+            "qt_device_pixel_ratio": screen.devicePixelRatio() if screen else None,
+            "qt_logical_dpi": screen.logicalDotsPerInch() if screen else None,
+            "theme": self.theme_manager.mode,
+        }
+        report = doctor.collect_report(self.broker, extra=extra)
+        written = doctor.export_report(report, Path(dest))
+        self._show_status(self._t("doctor.exported", path=written))
+        return written
+
     def retranslate_ui(self) -> None:
         """Retranslate all visible labels, navigation, selectors, and child views immediately."""
+        self.offline_check.setText(self._t("offline.label"))
+        self.offline_check.setToolTip(self._t("offline.tooltip"))
+        self.export_diag_btn.setText(self._t("doctor.export_btn"))
         self.setWindowTitle(self._t("app.window_title", name=APP_NAME, version=__version__))
         self.subtitle_lbl.setText(self._t("app.brand_subtitle", version=__version__))
         self.nav_apps.setText(self._t("nav.apps"))

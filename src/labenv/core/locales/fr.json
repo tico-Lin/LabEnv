@@ -1,61 +1,49 @@
 {
   "app.window_title": "{name} {version} - Gestionnaire d'environnements Python et de micro-applications",
   "app.brand_subtitle": "Gouverneur uv v{version}",
-
   "nav.apps": "Micro-apps",
   "nav.envs": "Environnements",
   "nav.updates": "Mises à jour",
-
   "theme.label": "Apparence",
   "theme.system": "Système",
   "theme.light": "Clair",
   "theme.dark": "Sombre",
-
   "lang.label": "Langue",
   "lang.system": "Système (Auto)",
-
   "status.ready": "Prêt",
   "status.active_tasks": "Tâches actives : {count}",
   "status.error_prefix": "Erreur : {message}",
-
   "common.cancel": "Annuler",
   "common.close": "Fermer",
   "common.refresh": "Actualiser",
   "common.yes": "Oui",
   "common.no": "Non",
   "common.tier_label": "Tier {tier}",
-
   "action.added": "AJOUTÉ",
   "action.upgraded": "MIS À NIVEAU",
   "action.downgraded": "RÉTROGRADÉ",
   "action.removed": "SUPPRIMÉ",
   "action.reinstalled": "RÉINSTALLÉ",
-
   "role.claimed": "REQUIS",
   "role.transitive": "TRANSITIF",
   "role.orphan": "ORPHELIN",
-
   "req_status.satisfied": "SATISFAIT",
   "req_status.missing": "MANQUANT",
   "req_status.version_mismatch": "VERSION INCOMPATIBLE",
-
   "env_status.ready": "PRÊT",
   "env_status.mutating": "SYNCHRONISATION",
   "env_status.broken": "DÉFECTUEUX",
   "env.managed_centralized": "Centralisé",
   "env.managed_adopted": "Adopté",
-
   "update_status.update_available": "MISE À JOUR DISPONIBLE",
   "update_status.up_to_date": "À JOUR",
   "update_status.offline": "HORS LIGNE",
   "update_status.rate_limited": "LIMITE ATTEINTE",
   "update_status.no_repo": "AUCUN DÉPÔT",
   "update_status.not_checked": "NON VÉRIFIÉ",
-
   "target_type.manager": "GESTIONNAIRE",
   "target_type.extension": "EXTENSION",
   "target_type.app": "APP",
-
   "terminal.title": "Console de sortie",
   "terminal.idle": "Inactif",
   "terminal.running": "En cours ({count} active(s))",
@@ -66,7 +54,6 @@
   "terminal.task_done": "[TÂCHE TERMINÉE] {title}\n",
   "terminal.task_failed": "[ÉCHEC TÂCHE] {title} : {error}\n",
   "terminal.cancelling": "[ANNULATION] {title}...\n",
-
   "apps.title": "Micro-apps",
   "apps.search_placeholder": "Filtrer par app_id, nom ou environnement...",
   "apps.bind_btn": "Lier une micro-app",
@@ -95,7 +82,6 @@
   "apps.pick_relocate_title": "Sélectionner le nouveau dossier pour '{app_id}'",
   "apps.unbind_title": "Délier la micro-app",
   "apps.unbind_body": "Délier '{app_id}' de LabEnv ? Les fichiers sources et app_data seront conservés.",
-
   "envs.title": "Environnements et gouvernance à 3 niveaux",
   "envs.create_btn": "Créer une venv",
   "envs.adopt_btn": "Adopter une venv",
@@ -124,7 +110,6 @@
   "envs.host_col.name": "Paquet hôte",
   "envs.host_col.version": "Version",
   "envs.pick_adopt_title": "Sélectionner un environnement virtuel existant",
-
   "updates.title": "Mises à jour contrôlées à 3 niveaux (GitHub)",
   "updates.check_all_btn": "Tout vérifier",
   "updates.force_check_btn": "Forcer la vérification",
@@ -144,7 +129,6 @@
   "updates.warnings_title": "Mise à jour terminée avec remarques",
   "updates.rollback_title": "Confirmer la restauration",
   "updates.rollback_body": "Restaurer {target_type}:{target_id} vers le slot de version précédent conservé ?",
-
   "dialog.create_env.title": "Créer un environnement virtuel isolé",
   "dialog.create_env.adopt_title": "Adopter un environnement virtuel existant",
   "dialog.create_env.env_id": "ID d'env :",
@@ -156,7 +140,6 @@
   "dialog.create_env.valid_id": "ID d'environnement kebab-case valide.",
   "dialog.create_env.ok_create": "Créer la venv",
   "dialog.create_env.ok_adopt": "Adopter la venv",
-
   "dialog.bind.title": "Lier une micro-app",
   "dialog.bind.path_placeholder": "Choisir un script .py (Tier 1) ou un dossier (Tier 2/3)...",
   "dialog.bind.file_btn": "Fichier...",
@@ -187,13 +170,11 @@
   "dialog.bind.extra_deps_placeholder": "Dépendances PEP 508 optionnelles (une par ligne)",
   "dialog.bind.sync_check": "Transférer et vérifier automatiquement les conflits dans la venv cible",
   "dialog.bind.ok_btn": "Lier la micro-app",
-
   "dialog.dup.title": "App ID logique en doublon bloqué",
   "dialog.dup.banner": "L'app_id logique '{app_id}' est déjà lié.\nLabEnv bloque les doublons pour préserver l'identité et les données.",
   "dialog.dup.details": "Racine liée existante : {existing}\nNouveau chemin : {incoming}\n\nChoisissez 'Déplacer la liaison' si vous avez déplacé/renommé l'app (conserve venv, exigences, extensions et app_data), ou 'Conserver l'existant'.",
   "dialog.dup.keep_btn": "Conserver l'existant",
   "dialog.dup.relocate_btn": "Déplacer la liaison",
-
   "dialog.conflict.title": "Conflit de dépendances bloqué",
   "dialog.conflict.banner": "Opération bloquée pour l'environnement '{env_id}'.\nAucun paquet existant n'a été écrasé.",
   "dialog.conflict.claims_header": "Exigences en conflit",
@@ -202,7 +183,6 @@
   "dialog.conflict.col.specifier": "Spécification déclarée",
   "dialog.conflict.diag_header": "Diagnostics du résolveur",
   "dialog.conflict.isolate_btn": "Créer une venv isolée dédiée...",
-
   "dialog.drift.title": "Confirmer les changements de version",
   "dialog.drift.banner": "La synchronisation de '{env_id}' va modifier des paquets existants.\nVérifiez les différences exactes avant d'approuver.",
   "dialog.drift.col.package": "Paquet",
@@ -210,7 +190,6 @@
   "dialog.drift.col.current": "Actuelle",
   "dialog.drift.col.target": "Cible",
   "dialog.drift.approve_btn": "Approuver et appliquer",
-
   "dialog.download.title": "Mise à jour disponible - {target_id}",
   "dialog.download.header": "{target_type} : {target_id}  ({current} -> {latest})",
   "dialog.download.unversioned": "sans version",
@@ -222,7 +201,6 @@
   "dialog.download.no_notes": "(Aucune note de version fournie.)",
   "dialog.download.unverified_check": "Je reconnais l'absence de vérification SHA-256 et j'autorise tout de même le téléchargement en zone de transit.",
   "dialog.download.ok_btn": "Télécharger et vérifier",
-
   "dialog.consent.title": "Approuver la mise à jour - {target_id}",
   "dialog.consent.conflict_summary": "La mise à jour {target_id} ({current} -> {new_version}) est BLOQUÉE par des conflits de dépendances.",
   "dialog.consent.verified_summary": "SHA-256 vérifié : {asset}\nEmpreinte : {digest}... | Version : {current} -> {new_version}",
@@ -240,11 +218,9 @@
   "dialog.consent.rollback_note": "Le slot précédent est conservé pour un retour arrière immédiat ; les données utilisateur (app_data) ne sont jamais modifiées.",
   "dialog.consent.decline_btn": "Refuser et supprimer",
   "dialog.consent.apply_btn": "Approuver et appliquer",
-
   "dialog.close.title": "Tâches actives en cours",
   "dialog.close.body": "Les tâches ou micro-apps suivantes sont toujours en cours :\n\n{listing}\n\nFermer LabEnv maintenant annulera ces tâches et arrêtera proprement leurs processus enfants. Continuer ?",
   "dialog.close.running_app": "Micro-app active : {app_id}",
-
   "vm.task.bind_app": "Lier la micro-app ({name})",
   "vm.task.relocate_app": "Déplacer '{app_id}'",
   "vm.task.mount_ext": "Monter l'extension ({name})",
@@ -261,7 +237,6 @@
   "vm.task.apply_update": "Appliquer {target_id} -> {version}",
   "vm.task.rollback_update": "Restaurer {target_type}:{target_id}",
   "vm.task.prune_slots": "Nettoyer les anciens slots de {target_id}",
-
   "vm.status.bound": "'{app_id}' lié -> venv '{env_id}'.",
   "vm.status.reused": "Liaison existante réutilisée pour '{app_id}' -> venv '{env_id}'.",
   "vm.status.relocated": "'{app_id}' déplacé -> {path}",
@@ -278,7 +253,6 @@
   "vm.status.discarded": "Mise à jour en transit supprimée pour '{target_id}'.",
   "vm.status.rolled_back": "{target_type}:{target_id} restauré -> {version}.",
   "vm.status.pruned": "{pruned} ancien(s) slot(s) supprimé(s) ; {deferred} actif(s) différé(s).",
-
   "cli.error.missing_gui": "ERREUR : PySide6-Essentials n'est pas installé. Installez-le avec : uv pip install 'labenv[gui]'",
   "cli.error.prefix": "ERREUR : {error}",
   "cli.error.confirm_required": "CONFIRMATION REQUISE : {error}",
@@ -290,5 +264,36 @@
   "cli.app.relocated": "'{app_id}' déplacé -> {root} ({entry})",
   "cli.sync.up_to_date": "L'environnement '{env_id}' est déjà à jour.",
   "cli.update.rolled_back": "{target_type}:{target_id} restauré -> {version} ({slot})",
-  "cli.update.pruned": "{pruned} slot(s) nettoyé(s) ; {deferred} actif(s) différé(s)."
+  "cli.update.pruned": "{pruned} slot(s) nettoyé(s) ; {deferred} actif(s) différé(s).",
+  "envs.scan_btn": "Analyser les environnements existants",
+  "scan.title": "Analyser les environnements existants",
+  "scan.hint": "L'analyse rapide ne lit que pyvenv.cfg et l'espace disque. Les paquets ne sont chargés et les environnements adoptés qu'à votre demande.",
+  "scan.run_btn": "Choisir un dossier et analyser",
+  "scan.pick_root": "Sélectionner un dossier à analyser",
+  "scan.scanning": "Analyse en cours...",
+  "scan.col.path": "Chemin",
+  "scan.col.python": "Python",
+  "scan.col.size": "Taille (Mio)",
+  "scan.col.state": "État",
+  "scan.state.ok": "Sain",
+  "scan.state.broken": "Défectueux",
+  "scan.state.blocked": "Bloqué (dans l'environnement du gestionnaire)",
+  "scan.summary": "{count} environnement(s) trouvé(s), {size} Mio au total.",
+  "scan.none": "Aucun environnement virtuel trouvé.",
+  "scan.adopt_btn": "Adopter la sélection",
+  "scan.adopted": "Environnement '{env_id}' adopté.",
+  "scan.packages_btn": "Charger les paquets",
+  "scan.prune_btn": "Nettoyer le cache uv",
+  "scan.prune_done": "Cache uv nettoyé (entrées inutilisées uniquement).",
+  "scan.error": "Échec de l'opération : {message}",
+  "offline.label": "Mode hors ligne",
+  "offline.tooltip": "Force uv --offline et ignore toutes les requêtes GitHub.",
+  "offline.status_on": "Mode hors ligne activé.",
+  "offline.status_off": "Mode hors ligne désactivé.",
+  "doctor.export_btn": "Exporter le diagnostic",
+  "doctor.export_title": "Exporter le diagnostic",
+  "doctor.exported": "Diagnostic écrit dans {path} (jetons masqués).",
+  "cli.scan.none": "Aucun environnement virtuel trouvé.",
+  "cli.cache.pruned": "Cache uv nettoyé (entrées inutilisées uniquement).",
+  "cli.doctor.exported": "Diagnostic écrit dans {path}"
 }

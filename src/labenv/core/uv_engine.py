@@ -113,6 +113,7 @@ class UvEngine:
     ) -> None:
         self.uv_binary = self._resolve_uv_binary(uv_binary, managed_bin_dir)
         self.default_index_url = default_index_url
+        self.offline = False
 
     @staticmethod
     def _resolve_uv_binary(
@@ -149,7 +150,10 @@ class UvEngine:
         cancel_token: CancellationToken | None = None,
         timeout: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        cmd = [str(self.uv_binary), *args]
+        argv = list(args)
+        if self.offline and argv and "--offline" not in argv:
+            argv.insert(0, "--offline")
+        cmd = [str(self.uv_binary), *argv]
         env = build_uv_env()
         work_dir = cwd or Path.cwd()
 
@@ -419,3 +423,8 @@ class UvEngine:
             return
         args = ["pip", "uninstall", "--python", str(python_path), *package_names]
         self._run_uv(args, on_output=on_output, cancel_token=cancel_token)
+
+    def cache_prune(self, *, cancel_token: CancellationToken | None = None) -> str:
+        """Run `uv cache prune` (removes only unused cache entries)."""
+        res = self._run_uv(["cache", "prune"], cancel_token=cancel_token, check=True)
+        return ((res.stdout or "") + (res.stderr or "")).strip()

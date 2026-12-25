@@ -38,6 +38,24 @@ LabEnv は外部ランタイム依存ゼロで、CLI とデスクトップ GUI �
 
 ## インストールとクイックスタート
 
+### ワンクリックインストール（`install.cmd` / `install.sh`）
+
+MSI、事前の Python インストール、管理者権限はいずれも不要です。ブートストラップスクリプトは環境を点検し、インストール先を選択させ（Windows ではネイティブのフォルダ選択ダイアログ）、必要に応じて単体の `uv` と管理対象の Python 3.12 を取得し、隔離された A/B スロットを構築し、リリース wheel を `checksums.txt`（SHA-256）で検証し、コンソール窓の出ないショートカットを任意で作成し、アンインストーラーを生成します。
+
+```bat
+:: Windows (double-click or run in cmd)
+installers\install.cmd
+```
+
+```bash
+# Linux / macOS
+bash installers/install.sh
+```
+
+[`install.cmd`](../installers/install.cmd) / [`install.sh`](../installers/install.sh)
+
+`LABENV_INSTALL_VERSION` でバージョンを固定できます。無人インストールには `/Y`（Windows）または `--yes`（POSIX）、ローカル wheel からのオフラインインストールには `/WHEEL ファイル` または `--wheel ファイル` と `/OFFLINE` または `--offline` を指定します。
+
 ### 動作要件
 
 - Python `3.12+`
@@ -101,8 +119,7 @@ labenv/
 ├── pyproject.toml                   # 依存階層（コアは Qt ゼロ；PySide6-Essentials は [gui] extra）
 ├── INTEGRATION_STANDARD.md          # 連携マイクロアプリ 3 段階校正仕様（Minimum / Recommended / Optimal）
 ├── docs/                            # 多言語紹介ページ（zh-TW, zh-CN, ja, ko, de, fr）
-├── scripts/
-│   └── self_update_helper.py        # 本体プロセスから独立した自己更新・自動ロールバック支援スクリプト
+├── installers/                      # インストーラースクリプト（`install.cmd`、`install.sh`）
 ├── src/labenv/
 │   ├── cli.py                       # 高速・Qt ゼロの CLI Env Broker (`labenv`)
 │   ├── core/                        # 純 Python コア層（PySide6 の import を厳禁）
@@ -117,7 +134,9 @@ labenv/
 │   │   ├── uv_engine.py             # uv ラッパーと --dry-run JSON 差分パーサ
 │   │   ├── resolver.py              # 3 層棚卸し、統合解決による競合ブロック・ドリフト確認
 │   │   ├── updater.py               # GitHub 3 層制御更新、SHA-256、Zip-Slip 対策、遅延削除
-│   │   └── broker.py                # 高水準 Env Broker ファサード
+│   │   ├── broker.py                # 高水準 Env Broker ファサード
+│   │   ├── scanner.py / doctor.py   # 既存環境のスキャン / 診断（`labenv doctor`）
+│   │   └── launcher.py / self_update.py / self_update_helper.py  # 標準ライブラリのみのランチャーと独立した自己更新ヘルパー
 │   └── ui/                          # PySide6-Essentials MVVM プレゼンテーション層
 │       ├── app.py                   # `labenv-gui` エントリポイントと Qt 6 PassThrough 高 DPI 対応
 │       ├── i18n.py                  # リアルタイム再翻訳を行う Qt LanguageManager

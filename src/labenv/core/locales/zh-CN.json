@@ -1,61 +1,49 @@
 {
   "app.window_title": "{name} {version} - Python 虚拟环境与微程序治理器",
   "app.brand_subtitle": "uv 治理器 v{version}",
-
   "nav.apps": "微程序",
   "nav.envs": "虚拟环境",
   "nav.updates": "更新中心",
-
   "theme.label": "外观主题",
   "theme.system": "跟随系统",
   "theme.light": "浅色",
   "theme.dark": "深色",
-
   "lang.label": "语言",
   "lang.system": "跟随系统（自动）",
-
   "status.ready": "就绪",
   "status.active_tasks": "运行中任务：{count}",
   "status.error_prefix": "错误：{message}",
-
   "common.cancel": "取消",
   "common.close": "关闭",
   "common.refresh": "刷新",
   "common.yes": "是",
   "common.no": "否",
   "common.tier_label": "Tier {tier}",
-
   "action.added": "新增",
   "action.upgraded": "升级",
   "action.downgraded": "降级",
   "action.removed": "移除",
   "action.reinstalled": "重装",
-
   "role.claimed": "受控需求",
   "role.transitive": "传递依赖",
   "role.orphan": "孤儿包",
-
   "req_status.satisfied": "已满足",
   "req_status.missing": "缺少",
   "req_status.version_mismatch": "版本不符",
-
   "env_status.ready": "就绪",
   "env_status.mutating": "同步中",
   "env_status.broken": "异常",
   "env.managed_centralized": "集中管理",
   "env.managed_adopted": "外部接管",
-
   "update_status.update_available": "有可用更新",
   "update_status.up_to_date": "已是最新",
   "update_status.offline": "离线",
   "update_status.rate_limited": "速率限制",
   "update_status.no_repo": "未配置仓库",
   "update_status.not_checked": "尚未检查",
-
   "target_type.manager": "管理器",
   "target_type.extension": "扩展",
   "target_type.app": "微程序",
-
   "terminal.title": "输出控制台",
   "terminal.idle": "空闲",
   "terminal.running": "运行中（{count} 个任务）",
@@ -66,7 +54,6 @@
   "terminal.task_done": "[任务完成] {title}\n",
   "terminal.task_failed": "[任务失败] {title}：{error}\n",
   "terminal.cancelling": "[正在中断] {title}...\n",
-
   "apps.title": "微程序",
   "apps.search_placeholder": "按 app_id、名称或环境筛选...",
   "apps.bind_btn": "绑定微程序",
@@ -95,7 +82,6 @@
   "apps.pick_relocate_title": "选择“{app_id}”的新目录",
   "apps.unbind_title": "解除绑定微程序",
   "apps.unbind_body": "确定解除“{app_id}”的绑定吗？源代码与 app_data 将保留在磁盘上。",
-
   "envs.title": "虚拟环境与三层包治理",
   "envs.create_btn": "创建环境",
   "envs.adopt_btn": "接管环境",
@@ -124,7 +110,6 @@
   "envs.host_col.name": "本机包",
   "envs.host_col.version": "版本",
   "envs.pick_adopt_title": "选择现有虚拟环境目录",
-
   "updates.title": "三层受控更新（GitHub）",
   "updates.check_all_btn": "检查全部更新",
   "updates.force_check_btn": "强制检查所选项",
@@ -144,7 +129,6 @@
   "updates.warnings_title": "更新完成（附提示）",
   "updates.rollback_title": "确认回滚",
   "updates.rollback_body": "确定将 {target_type}:{target_id} 回滚至保留的上一版本槽位吗？",
-
   "dialog.create_env.title": "创建隔离虚拟环境",
   "dialog.create_env.adopt_title": "接管现有虚拟环境",
   "dialog.create_env.env_id": "环境 ID：",
@@ -156,7 +140,6 @@
   "dialog.create_env.valid_id": "有效的 kebab-case 环境 ID。",
   "dialog.create_env.ok_create": "创建环境",
   "dialog.create_env.ok_adopt": "接管环境",
-
   "dialog.bind.title": "绑定微程序",
   "dialog.bind.path_placeholder": "选择单文件 .py 脚本（Tier 1）或微程序目录（Tier 2/3）...",
   "dialog.bind.file_btn": "文件...",
@@ -187,13 +170,11 @@
   "dialog.bind.extra_deps_placeholder": "可选的 PEP 508 额外包（每行一项）",
   "dialog.bind.sync_check": "自动解析依赖并转移安装至目标虚拟环境（含冲突检查）",
   "dialog.bind.ok_btn": "绑定微程序",
-
   "dialog.dup.title": "阻止重复的逻辑 App ID",
   "dialog.dup.banner": "逻辑标识“{app_id}”已绑定。\nLabEnv 会阻止重复注册以保护标识与用户数据完整。",
   "dialog.dup.details": "已有绑定路径：{existing}\n新目标路径：{incoming}\n\n若您已移动或重命名此微程序，请选择“更改绑定路径”（保留环境、依赖声明、扩展与 app_data）；否则请点击“保留现有绑定”。",
   "dialog.dup.keep_btn": "保留现有绑定",
   "dialog.dup.relocate_btn": "更改绑定路径",
-
   "dialog.conflict.title": "依赖冲突已阻止",
   "dialog.conflict.banner": "已阻止环境“{env_id}”的操作。\n现有已安装包未被覆盖。",
   "dialog.conflict.claims_header": "冲突的依赖声明",
@@ -202,7 +183,6 @@
   "dialog.conflict.col.specifier": "声明版本规格",
   "dialog.conflict.diag_header": "求解器诊断信息",
   "dialog.conflict.isolate_btn": "创建独立隔离环境...",
-
   "dialog.drift.title": "确认包版本变更",
   "dialog.drift.banner": "同步环境“{env_id}”将修改现有包版本。\n批准前请先查看以下差异。",
   "dialog.drift.col.package": "包",
@@ -210,7 +190,6 @@
   "dialog.drift.col.current": "当前版本",
   "dialog.drift.col.target": "目标版本",
   "dialog.drift.approve_btn": "批准并应用变更",
-
   "dialog.download.title": "有可用更新 - {target_id}",
   "dialog.download.header": "{target_type}：{target_id}  （{current} -> {latest}）",
   "dialog.download.unversioned": "未标记版本",
@@ -222,7 +201,6 @@
   "dialog.download.no_notes": "（未提供发布说明。）",
   "dialog.download.unverified_check": "我了解此版本缺少 SHA-256 校验，仍允许下载至暂存区。",
   "dialog.download.ok_btn": "下载并在暂存区校验",
-
   "dialog.consent.title": "批准更新 - {target_id}",
   "dialog.consent.conflict_summary": "更新 {target_id}（{current} -> {new_version}）因虚拟环境依赖冲突被阻止。",
   "dialog.consent.verified_summary": "SHA-256 校验通过：{asset}\n哈希：{digest}... | 版本：{current} -> {new_version}",
@@ -240,11 +218,9 @@
   "dialog.consent.rollback_note": "系统将保留上一版本槽位以供即时回滚；隔离的用户数据（app_data）永不被修改。",
   "dialog.consent.decline_btn": "拒绝并丢弃",
   "dialog.consent.apply_btn": "批准并应用更新",
-
   "dialog.close.title": "仍有运行中任务",
   "dialog.close.body": "以下后台任务或受控微程序仍在运行中：\n\n{listing}\n\n现在关闭 LabEnv 将取消这些任务并安全终止其子进程树。确定关闭吗？",
   "dialog.close.running_app": "运行中微程序：{app_id}",
-
   "vm.task.bind_app": "绑定微程序（{name}）",
   "vm.task.relocate_app": "更改“{app_id}”路径",
   "vm.task.mount_ext": "挂载扩展（{name}）",
@@ -261,7 +237,6 @@
   "vm.task.apply_update": "应用更新 {target_id} -> {version}",
   "vm.task.rollback_update": "回滚 {target_type}:{target_id}",
   "vm.task.prune_slots": "清理 {target_id} 旧槽位",
-
   "vm.status.bound": "已绑定“{app_id}”-> 环境“{env_id}”。",
   "vm.status.reused": "已复用“{app_id}”已有绑定 -> 环境“{env_id}”。",
   "vm.status.relocated": "已更改“{app_id}”路径 -> {path}",
@@ -278,7 +253,6 @@
   "vm.status.discarded": "已丢弃“{target_id}”的暂存更新。",
   "vm.status.rolled_back": "已回滚 {target_type}:{target_id} -> {version}。",
   "vm.status.pruned": "已清理 {pruned} 个旧槽位；延后清理 {deferred} 个使用中槽位。",
-
   "cli.error.missing_gui": "错误：尚未安装 PySide6-Essentials。请执行：uv pip install 'labenv[gui]'",
   "cli.error.prefix": "错误：{error}",
   "cli.error.confirm_required": "需要确认：{error}",
@@ -290,5 +264,36 @@
   "cli.app.relocated": "已更改“{app_id}”路径 -> {root}（{entry}）",
   "cli.sync.up_to_date": "环境“{env_id}”已是最新状态。",
   "cli.update.rolled_back": "已回滚 {target_type}:{target_id} -> {version}（{slot}）",
-  "cli.update.pruned": "已清理 {pruned} 个槽位；延后清理 {deferred} 个使用中槽位。"
+  "cli.update.pruned": "已清理 {pruned} 个槽位；延后清理 {deferred} 个使用中槽位。",
+  "envs.scan_btn": "扫描现有环境",
+  "scan.title": "扫描现有环境",
+  "scan.hint": "快速扫描仅读取 pyvenv.cfg 与磁盘用量；包加载与接管仅在您主动选择时进行。",
+  "scan.run_btn": "选择文件夹并扫描",
+  "scan.pick_root": "选择要扫描的文件夹",
+  "scan.scanning": "扫描中...",
+  "scan.col.path": "路径",
+  "scan.col.python": "Python",
+  "scan.col.size": "大小 (MiB)",
+  "scan.col.state": "状态",
+  "scan.state.ok": "正常",
+  "scan.state.broken": "损坏",
+  "scan.state.blocked": "已阻止（位于管理器自身环境内）",
+  "scan.summary": "找到 {count} 个环境，合计 {size} MiB。",
+  "scan.none": "未找到虚拟环境。",
+  "scan.adopt_btn": "接管所选项目",
+  "scan.adopted": "已接管环境“{env_id}”。",
+  "scan.packages_btn": "加载包",
+  "scan.prune_btn": "清理 uv 缓存",
+  "scan.prune_done": "已清理 uv 缓存（仅限未使用项）。",
+  "scan.error": "操作失败：{message}",
+  "offline.label": "离线模式",
+  "offline.tooltip": "强制 uv --offline 并跳过所有 GitHub 请求。",
+  "offline.status_on": "已启用离线模式。",
+  "offline.status_off": "已停用离线模式。",
+  "doctor.export_btn": "导出诊断信息",
+  "doctor.export_title": "导出诊断信息",
+  "doctor.exported": "诊断信息已写入 {path}（已屏蔽令牌）。",
+  "cli.scan.none": "未找到虚拟环境。",
+  "cli.cache.pruned": "已清理 uv 缓存（仅限未使用项）。",
+  "cli.doctor.exported": "诊断信息已写入 {path}"
 }

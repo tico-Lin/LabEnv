@@ -38,6 +38,24 @@ LabEnv bietet vollständige integrierte Lokalisierung für CLI und Desktop-GUI o
 
 ## Installation & Schnellstart
 
+### Ein-Klick-Installation (`install.cmd` / `install.sh`)
+
+Kein MSI, kein vorinstalliertes Python, keine Administratorrechte. Das Bootstrap-Skript inventarisiert den Rechner, lässt Sie den Installationsordner wählen (unter Windows mit nativem Ordnerdialog), lädt bei Bedarf ein eigenständiges `uv` und ein verwaltetes Python 3.12, baut einen isolierten A/B-Slot, prüft das Release-Wheel per `checksums.txt` (SHA-256), legt optional Verknüpfungen ohne Konsolenfenster an und erzeugt ein Deinstallationsprogramm.
+
+```bat
+:: Windows (double-click or run in cmd)
+installers\install.cmd
+```
+
+```bash
+# Linux / macOS
+bash installers/install.sh
+```
+
+[`install.cmd`](../installers/install.cmd) / [`install.sh`](../installers/install.sh)
+
+Mit `LABENV_INSTALL_VERSION` lässt sich eine Version festlegen. Für unbeaufsichtigte Installationen `/Y` (Windows) bzw. `--yes` (POSIX) verwenden; mit `/WHEEL Datei` bzw. `--wheel Datei` sowie `/OFFLINE` bzw. `--offline` wird offline aus einem lokalen Wheel installiert.
+
 ### Voraussetzungen
 
 - Python `3.12+`
@@ -101,8 +119,7 @@ labenv/
 ├── pyproject.toml                   # Geschichtete Abhängigkeiten (Core ohne Qt; PySide6-Essentials in [gui])
 ├── INTEGRATION_STANDARD.md          # Dreistufige Kalibrierspezifikation (Minimum / Recommended / Optimal)
 ├── docs/                            # Lokalisierte Einführungsseiten (zh-TW, zh-CN, ja, ko, de, fr)
-├── scripts/
-│   └── self_update_helper.py        # Entkoppelter Selbst-Updater mit Healthcheck-Rollback
+├── installers/                      # Installationsskripte (`install.cmd`, `install.sh`)
 ├── src/labenv/
 │   ├── cli.py                       # Schneller CLI Env Broker ohne Qt (`labenv`)
 │   ├── core/                        # Reine Python-Kernschicht (importiert strikt kein PySide6)
@@ -117,7 +134,9 @@ labenv/
 │   │   ├── uv_engine.py             # uv-Wrapper & --dry-run-JSON-Diff-Parser
 │   │   ├── resolver.py              # 3-Stufen-Inventar, gemeinsamer Konfliktblock & Drift-Schutz
 │   │   ├── updater.py               # Kontrollierter GitHub-Updater, SHA-256, Zip-Slip & verzögertes Pruning
-│   │   └── broker.py                # High-Level Env-Broker-Fassade
+│   │   ├── broker.py                # High-Level Env-Broker-Fassade
+│   │   ├── scanner.py / doctor.py   # Vorhandene Umgebungen scannen / Diagnose (`labenv doctor`)
+│   │   └── launcher.py / self_update.py / self_update_helper.py  # Launcher nur mit Standardbibliothek und eigenständiger Selbstupdate-Helfer
 │   └── ui/                          # PySide6-Essentials MVVM-Präsentationsschicht
 │       ├── app.py                   # `labenv-gui`-Einstiegspunkt & Qt 6 PassThrough High-DPI
 │       ├── i18n.py                  # Qt LanguageManager für sofortige Live-Neuübersetzung

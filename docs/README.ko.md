@@ -38,6 +38,24 @@ LabEnv는 추가 런타임 의존성 없이 CLI와 데스크톱 GUI 전반에 �
 
 ## 설치 및 빠른 시작
 
+### 원클릭 설치 (`install.cmd` / `install.sh`)
+
+MSI, 사전 Python 설치, 관리자 권한이 모두 필요 없습니다. 부트스트랩 스크립트는 시스템을 점검하고, 설치 폴더를 선택하게 하며(Windows는 기본 폴더 선택 창), 필요하면 독립형 `uv`와 관리형 Python 3.12를 내려받고, 격리된 A/B 슬롯을 만들고, 릴리스 wheel을 `checksums.txt`(SHA-256)로 검증하며, 콘솔 창이 뜨지 않는 바로 가기를 선택적으로 만들고, 제거 프로그램을 생성합니다.
+
+```bat
+:: Windows (double-click or run in cmd)
+installers\install.cmd
+```
+
+```bash
+# Linux / macOS
+bash installers/install.sh
+```
+
+[`install.cmd`](../installers/install.cmd) / [`install.sh`](../installers/install.sh)
+
+`LABENV_INSTALL_VERSION`으로 버전을 고정할 수 있습니다. 무인 설치에는 `/Y`(Windows) 또는 `--yes`(POSIX)를, 로컬 wheel로 오프라인 설치하려면 `/WHEEL 파일` 또는 `--wheel 파일`과 `/OFFLINE` 또는 `--offline`을 함께 지정하세요.
+
 ### 요구 사항
 
 - Python `3.12+`
@@ -101,8 +119,7 @@ labenv/
 ├── pyproject.toml                   # 계층화된 의존성 (코어 Qt 제로; PySide6-Essentials는 [gui] extra)
 ├── INTEGRATION_STANDARD.md          # 연동 마이크로앱 3단계 교정 규격 (Minimum / Recommended / Optimal)
 ├── docs/                            # 다국어 소개 페이지 (zh-TW, zh-CN, ja, ko, de, fr)
-├── scripts/
-│   └── self_update_helper.py        # 메인 프로세스와 분리된 순수 포인터 자가 업데이트·롤백 도우미
+├── installers/                      # 설치 스크립트 (`install.cmd`, `install.sh`)
 ├── src/labenv/
 │   ├── cli.py                       # 고속 Qt 제로 CLI Env Broker (`labenv`)
 │   ├── core/                        # 순수 Python 코어 계층 (PySide6 import 엄격 금지)
@@ -117,7 +134,9 @@ labenv/
 │   │   ├── uv_engine.py             # uv 래퍼 및 --dry-run JSON diff 파서
 │   │   ├── resolver.py              # 3계층 인벤토리, 공동 해석 충돌 차단 및 드리프트 가드
 │   │   ├── updater.py               # GitHub 3계층 제어 업데이트, SHA-256, Zip-Slip 및 지연 정리
-│   │   └── broker.py                # 고수준 Env Broker 퍼사드
+│   │   ├── broker.py                # 고수준 Env Broker 퍼사드
+│   │   ├── scanner.py / doctor.py   # 기존 환경 스캔 / 진단 (`labenv doctor`)
+│   │   └── launcher.py / self_update.py / self_update_helper.py  # 표준 라이브러리 전용 런처와 독립 자체 업데이트 도우미
 │   └── ui/                          # PySide6-Essentials MVVM 프레젠테이션 계층
 │       ├── app.py                   # `labenv-gui` 진입점 및 Qt 6 PassThrough 고DPI 스케일링
 │       ├── i18n.py                  # 실시간 재번역을 지원하는 Qt LanguageManager

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "labenv"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lightweight, universal Python virtual environment and micro-app governor powered by uv."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -30,6 +30,8 @@ dev = [
 
 [project.scripts]
 labenv = "labenv.cli:main"
+
+[project.gui-scripts]
 labenv-gui = "labenv.ui.app:main"
 
 [tool.hatch.build.targets.wheel]

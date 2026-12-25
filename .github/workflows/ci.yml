@@ -22,13 +22,30 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv and Python ${{ matrix.python-version }}
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
           python-version: ${{ matrix.python-version }}
+
+      - name: Static checks for installers (syntax, BOM, CRLF, chcp 65001)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n installers/install.sh
+          python - <<'PY'
+          from pathlib import Path
+          raw = Path("installers/install.cmd").read_bytes()
+          assert not raw.startswith(b"\xef\xbb\xbf"), "install.cmd must not have a BOM"
+          assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""), "install.cmd must be pure CRLF"
+          lines = raw.decode("ascii").split("\r\n")
+          assert lines[0].lower() == "@echo off", "@echo off must be the first line"
+          assert lines[1].lower().startswith("chcp 65001"), "chcp 65001 must be the second line"
+          print("install.cmd static checks passed")
+          PY
 
       - name: Install minimal headless Qt runtime libraries (Ubuntu)
         if: runner.os == 'Linux'
@@ -55,7 +72,7 @@ jobs:
           fi
           uv pip install --python "${CORE_PY}" -e . pytest
           "${CORE_CLI}" --version
-          "${CORE_PY}" -m pytest -vv --ignore=tests/test_gui.py
+          "${CORE_PY}" -m pytest -vv --ignore=tests/test_gui.py --ignore=tests/test_gui_v020.py
 
       - name: Run Full Test Suite including Offscreen PySide6 GUI Tests
         shell: bash
@@ -72,5 +89,68 @@ jobs:
             FULL_GUI=".venv-full/bin/labenv-gui"
           fi
           uv pip install --python "${FULL_PY}" -e ".[gui,dev]"
-          "${FULL_GUI}" --version
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            test -f "${FULL_GUI}"
+            "${FULL_PY}" - "${FULL_GUI}" <<'PY'
+          import struct
+          import sys
+          from pathlib import Path
+
+          data = Path(sys.argv[1]).read_bytes()
+          pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+          assert data[pe_off:pe_off + 4] == b"PE\x00\x00", "Invalid PE signature"
+          opt_off = pe_off + 24
+          subsystem = struct.unpack_from("<H", data, opt_off + 68)[0]
+          assert subsystem == 2, f"Expected Windows GUI subsystem (2), got {subsystem}"
+          print(f"Verified GUI PE subsystem=2 for {sys.argv[1]}")
+          PY
+            "${FULL_PY}" -m labenv.ui.app --version
+          else
+            "${FULL_GUI}" --version
+          fi
           "${FULL_PY}" -m pytest -vv
+
+      - name: Offline installer smoke test (install.sh with a local wheel)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv build --wheel --out-dir dist-smoke
+          bash installers/install.sh --yes --cli --offline --no-path \
+            --dir "${RUNNER_TEMP}/labenv-smoke" --wheel dist-smoke/labenv-*.whl
+          "${RUNNER_TEMP}/labenv-smoke/bin/labenv" --version
+          rm -f "${RUNNER_TEMP}/labenv-smoke/manager_active_slot.json"
+          "${RUNNER_TEMP}/labenv-smoke/bin/labenv" --version
+          "${RUNNER_TEMP}/labenv-smoke/uninstall.sh" --purge
+
+      - name: Offline installer smoke test (install.cmd with a local wheel)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          uv build --wheel --out-dir dist-smoke
+          if ($LASTEXITCODE -ne 0) { throw "uv build failed ($LASTEXITCODE)" }
+          $wheel = (Get-ChildItem dist-smoke\labenv-*.whl | Select-Object -First 1).FullName
+          $inst = Join-Path $env:RUNNER_TEMP 'labenv-smoke'
+          if (Test-Path $inst) { Remove-Item -Recurse -Force $inst }
+
+          & ".\installers\install.cmd" /Y /CLI /OFFLINE /NOSHORTCUT /NOPATH /DIR $inst /WHEEL $wheel
+          if ($LASTEXITCODE -ne 0) { throw "install.cmd failed ($LASTEXITCODE)" }
+
+          $ver1 = (& "$inst\bin\labenv.cmd" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $ver1 -notmatch '^labenv ') {
+            throw "Initial labenv --version failed: $ver1 (exit $LASTEXITCODE)"
+          }
+          Write-Host "Initial launch OK: $ver1"
+
+          Remove-Item -Force (Join-Path $inst 'manager_active_slot.json')
+          $ver2 = (& "$inst\bin\labenv.cmd" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $ver2 -notmatch '^labenv ') {
+            throw "Fallback labenv --version failed after pointer removal: $ver2 (exit $LASTEXITCODE)"
+          }
+          Write-Host "Fallback launch OK: $ver2"
+
+          & "$inst\uninstall.cmd" /purge
+          if ($LASTEXITCODE -ne 0) { throw "uninstall.cmd /purge failed ($LASTEXITCODE)" }
+          if (Test-Path $inst) { throw "Install directory still exists after uninstall: $inst" }
+          Write-Host "Windows offline installer smoke test passed."

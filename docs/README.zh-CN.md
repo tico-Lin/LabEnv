@@ -38,6 +38,24 @@ LabEnv 在 CLI 与桌面 GUI 中内置完整多语言界面，零额外运行时
 
 ## 安装与快速开始
 
+### 一键安装（`install.cmd` / `install.sh`）
+
+无需 MSI、无需预先安装 Python、无需管理员权限。引导脚本会盘点本机环境、让您选择安装文件夹（Windows 提供原生文件夹选择窗口）、必要时下载独立的 `uv` 与受管 Python 3.12、创建隔离的 A/B 槽位、使用 `checksums.txt`（SHA-256）校验发行 wheel、可选创建无黑色控制台窗口的快捷方式，并生成卸载程序。
+
+```bat
+:: Windows (double-click or run in cmd)
+installers\install.cmd
+```
+
+```bash
+# Linux / macOS
+bash installers/install.sh
+```
+
+[`install.cmd`](../installers/install.cmd) / [`install.sh`](../installers/install.sh)
+
+可设置 `LABENV_INSTALL_VERSION` 指定版本。无人值守安装请加上 `/Y`（Windows）或 `--yes`（POSIX）；配合 `/WHEEL 文件` 或 `--wheel 文件` 与 `/OFFLINE` 或 `--offline`，即可离线从本地 wheel 安装。
+
 ### 环境要求
 
 - Python `3.12+`
@@ -101,8 +119,7 @@ labenv/
 ├── pyproject.toml                   # 依赖分层（核心零 Qt；PySide6-Essentials 位于 [gui] extra）
 ├── INTEGRATION_STANDARD.md          # 依附微程序三级校准规范（Minimum / Recommended / Optimal）
 ├── docs/                            # 多语言介绍页面（zh-TW, zh-CN, ja, ko, de, fr）
-├── scripts/
-│   └── self_update_helper.py        # 独立于主进程的纯指针自更新与健康检查失败自动回滚助手
+├── installers/                      # 安装脚本（`install.cmd`、`install.sh`）
 ├── src/labenv/
 │   ├── cli.py                       # 零 Qt 极速 CLI Env Broker (`labenv`)
 │   ├── core/                        # 纯 Python 核心层（严禁 import PySide6）
@@ -117,7 +134,9 @@ labenv/
 │   │   ├── uv_engine.py             # uv 封装与 --dry-run JSON 差异解析
 │   │   ├── resolver.py              # 三层包盘点、联合求解冲突阻断与漂移把关
 │   │   ├── updater.py               # GitHub 三层受控更新、SHA-256 校验、Zip-Slip 防护与延迟清理
-│   │   └── broker.py                # 高阶 Env Broker 门面
+│   │   ├── broker.py                # 高阶 Env Broker 门面
+│   │   ├── scanner.py / doctor.py   # 扫描现有环境 / 诊断（`labenv doctor`）
+│   │   └── launcher.py / self_update.py / self_update_helper.py  # 仅用标准库的启动转发器与独立自更新助手
 │   └── ui/                          # PySide6-Essentials MVVM 展示层
 │       ├── app.py                   # `labenv-gui` 入口与 Qt 6 PassThrough 高 DPI 适配
 │       ├── i18n.py                  # 支持实时重翻译的 Qt LanguageManager

@@ -55,6 +55,7 @@ from labenv.core.errors import (
 )
 from labenv.core.locks import ActiveProcessTracker, ResourceLockManager
 from labenv.core.manifest import discover_extension, discover_target
+from labenv.core.self_update import spawn_self_update_helper
 from labenv.core.models import (
     AppRecord,
     ClaimSource,
@@ -649,6 +650,7 @@ class ControlledUpdater:
         active_processes: ActiveProcessTracker,
         resolver: PackageResolver,
         github: GitHubReleaseClient | None = None,
+        self_update_spawner: Callable[..., Any] | None = None,
     ) -> None:
         self.paths = paths
         self.settings = settings
@@ -657,6 +659,7 @@ class ControlledUpdater:
         self.active_processes = active_processes
         self.resolver = resolver
         self.github = github or GitHubReleaseClient()
+        self._self_update_spawner = self_update_spawner or spawn_self_update_helper
 
     def _resolve_target_meta(
         self,
@@ -782,9 +785,14 @@ class ControlledUpdater:
                 pass
 
         etag = cached_rec.etag if (cached_rec and cached_rec.github_repo == repo) else None
-        outcome, payload, new_etag, retry_utc, msg = self.github.fetch_latest_release(
-            repo, etag=etag
-        )
+        if self.settings.offline_mode:
+            outcome, payload, new_etag, retry_utc, msg = (
+                "offline", None, etag, None, "Offline mode enabled; GitHub request skipped.",
+            )
+        else:
+            outcome, payload, new_etag, retry_utc, msg = self.github.fetch_latest_release(
+                repo, etag=etag
+            )
 
         if outcome == "not_modified" and cached_meta is not None:
             self.registry.upsert_update_cache(
@@ -900,6 +908,9 @@ class ControlledUpdater:
             raise UpdateError(
                 f"No downloadable release archive found for '{check.target_id}'."
             )
+
+        if self.settings.offline_mode:
+            raise UpdateError("Offline mode enabled; update download is disabled.")
 
         tx_id = uuid.uuid4().hex
         staged_root = self.paths.staging_dir / tx_id
@@ -1163,6 +1174,9 @@ class ControlledUpdater:
         extra_uv_args: Sequence[str] = (),
         on_output: OutputCallback | None = None,
         cancel_token: CancellationToken | None = None,
+        defer_manager_switch: bool | None = None,
+        manager_wait_pid: int | None = None,
+        manager_healthcheck_cmd: Sequence[str] | None = None,
     ) -> UpdateApplyResult:
         """Apply a verified staged update after enforcing all consent & dependency gates."""
         if consent is None or not consent.approved or consent.tx_id != proposal.tx_id:
@@ -1214,7 +1228,12 @@ class ControlledUpdater:
                     on_output=on_output,
                     cancel_token=cancel_token,
                 )
-            return self._apply_manager_update(proposal)
+            return self._apply_manager_update(
+                proposal,
+                defer_switch=defer_manager_switch,
+                wait_pid=manager_wait_pid,
+                healthcheck_cmd=manager_healthcheck_cmd,
+            )
 
     def _apply_app_update(
         self,
@@ -1452,8 +1471,15 @@ class ControlledUpdater:
             )
             raise
 
-    def _apply_manager_update(self, proposal: StagedUpdateProposal) -> UpdateApplyResult:
-        """Materialize new immutable Manager release slot and record pure-JSON active pointer."""
+    def _apply_manager_update(
+        self,
+        proposal: StagedUpdateProposal,
+        *,
+        defer_switch: bool | None = None,
+        wait_pid: int | None = None,
+        healthcheck_cmd: Sequence[str] | None = None,
+    ) -> UpdateApplyResult:
+        """Materialize new immutable Manager release slot and flip pointer via self-update helper."""
         pointer_file = self.paths.manager_active_slot_json
         current_pointer: dict[str, Any] = {}
         if pointer_file.is_file():
@@ -1465,6 +1491,16 @@ class ControlledUpdater:
         previous_slot_str = current_pointer.get("active_slot")
         previous_slot = Path(previous_slot_str) if previous_slot_str else None
         previous_version = current_pointer.get("active_version") or __version__
+
+        if wait_pid is not None:
+            effective_wait_pid = int(wait_pid)
+            is_deferred = effective_wait_pid > 0
+        elif defer_switch is not None:
+            is_deferred = bool(defer_switch)
+            effective_wait_pid = os.getpid() if is_deferred else 0
+        else:
+            effective_wait_pid = 0
+            is_deferred = False
 
         new_slot = self._allocate_release_slot(
             self.paths.manager_releases_dir, proposal.new_version, proposal.tx_id
@@ -1479,18 +1515,18 @@ class ControlledUpdater:
 
         try:
             shutil.copytree(proposal.extracted_dir, new_slot)
-            new_pointer = {
-                "schema_version": 1,
-                "active_slot": str(new_slot),
-                "active_version": proposal.new_version,
-                "previous_slot": previous_slot_str,
-                "previous_version": previous_version,
-                "sha256": proposal.sha256_hex,
-                "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            }
-            atomic_write_text(
-                pointer_file, json.dumps(new_pointer, indent=2, ensure_ascii=False) + "\n"
+            proc = self._self_update_spawner(
+                pointer_file=pointer_file,
+                new_slot=str(new_slot),
+                new_version=proposal.new_version,
+                wait_pid=effective_wait_pid,
+                healthcheck_cmd=healthcheck_cmd,
             )
+            if not is_deferred and proc is not None and hasattr(proc, "wait"):
+                rc = proc.wait(timeout=30.0)
+                if rc not in (0, None):
+                    raise UpdateError(f"Self-update helper failed with exit code {rc}.")
+
             self.registry.finish_transaction(
                 tx_id,
                 "committed",
@@ -1498,6 +1534,7 @@ class ControlledUpdater:
                     "active_slot": str(new_slot),
                     "active_version": proposal.new_version,
                     "sha256": proposal.sha256_hex,
+                    "deferred_switch": is_deferred,
                 },
             )
             pruned, deferred, prune_warnings = self.prune_old_slots(
@@ -1506,6 +1543,12 @@ class ControlledUpdater:
                 active_slot=new_slot,
                 previous_slot=previous_slot,
             )
+            warnings = list(prune_warnings)
+            if is_deferred:
+                warnings.append(
+                    f"Detached self-update helper spawned (waiting for PID {effective_wait_pid} "
+                    f"to exit before switching to {proposal.new_version})."
+                )
             rmtree_windows_safe(proposal.staged_root)
 
             return UpdateApplyResult(
@@ -1520,7 +1563,7 @@ class ControlledUpdater:
                 dependency_changes_applied=0,
                 pruned_slots=pruned,
                 deferred_cleanups=deferred,
-                warnings=prune_warnings,
+                warnings=tuple(warnings),
             )
         except Exception as exc:
             self.registry.finish_transaction(

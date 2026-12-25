@@ -1,61 +1,49 @@
 {
   "app.window_title": "{name} {version} - Python 虛擬環境與微程式治理器",
   "app.brand_subtitle": "uv 治理器 v{version}",
-
   "nav.apps": "微程式",
   "nav.envs": "虛擬環境",
   "nav.updates": "更新中心",
-
   "theme.label": "外觀主題",
   "theme.system": "跟隨系統",
   "theme.light": "亮色",
   "theme.dark": "暗色",
-
   "lang.label": "語言",
   "lang.system": "跟隨系統（自動）",
-
   "status.ready": "就緒",
   "status.active_tasks": "執行中任務：{count}",
   "status.error_prefix": "錯誤：{message}",
-
   "common.cancel": "取消",
   "common.close": "關閉",
   "common.refresh": "重新整理",
   "common.yes": "是",
   "common.no": "否",
   "common.tier_label": "Tier {tier}",
-
   "action.added": "新增",
   "action.upgraded": "升級",
   "action.downgraded": "降級",
   "action.removed": "移除",
   "action.reinstalled": "重裝",
-
   "role.claimed": "受控需求",
   "role.transitive": "傳遞依賴",
   "role.orphan": "孤兒套件",
-
   "req_status.satisfied": "已滿足",
   "req_status.missing": "缺少",
   "req_status.version_mismatch": "版本不符",
-
   "env_status.ready": "就緒",
   "env_status.mutating": "同步中",
   "env_status.broken": "異常",
   "env.managed_centralized": "集中管理",
   "env.managed_adopted": "外部接管",
-
   "update_status.update_available": "有可用更新",
   "update_status.up_to_date": "已是最新",
   "update_status.offline": "離線",
   "update_status.rate_limited": "速率限制",
   "update_status.no_repo": "未設定倉儲",
   "update_status.not_checked": "尚未檢查",
-
   "target_type.manager": "管理器",
   "target_type.extension": "擴充功能",
   "target_type.app": "微程式",
-
   "terminal.title": "輸出主控台",
   "terminal.idle": "閒置",
   "terminal.running": "執行中（{count} 項任務）",
@@ -66,7 +54,6 @@
   "terminal.task_done": "[任務完成] {title}\n",
   "terminal.task_failed": "[任務失敗] {title}：{error}\n",
   "terminal.cancelling": "[正在中斷] {title}...\n",
-
   "apps.title": "微程式",
   "apps.search_placeholder": "依 app_id、名稱或環境篩選...",
   "apps.bind_btn": "綁定微程式",
@@ -95,7 +82,6 @@
   "apps.pick_relocate_title": "選擇「{app_id}」的新資料夾",
   "apps.unbind_title": "解除綁定微程式",
   "apps.unbind_body": "確定解除「{app_id}」的綁定嗎？原始程式碼與 app_data 將保留於磁碟上。",
-
   "envs.title": "虛擬環境與三層套件治理",
   "envs.create_btn": "建立環境",
   "envs.adopt_btn": "接管環境",
@@ -124,7 +110,6 @@
   "envs.host_col.name": "本機套件",
   "envs.host_col.version": "版本",
   "envs.pick_adopt_title": "選擇既有的虛擬環境資料夾",
-
   "updates.title": "三層受控更新（GitHub）",
   "updates.check_all_btn": "檢查全部更新",
   "updates.force_check_btn": "強制檢查所選項目",
@@ -144,7 +129,6 @@
   "updates.warnings_title": "更新完成（附提醒）",
   "updates.rollback_title": "確認回滾",
   "updates.rollback_body": "確定將 {target_type}:{target_id} 回滾至保留的前一版本槽位嗎？",
-
   "dialog.create_env.title": "建立隔離虛擬環境",
   "dialog.create_env.adopt_title": "接管既有虛擬環境",
   "dialog.create_env.env_id": "環境 ID：",
@@ -156,7 +140,6 @@
   "dialog.create_env.valid_id": "合法的 kebab-case 環境 ID。",
   "dialog.create_env.ok_create": "建立環境",
   "dialog.create_env.ok_adopt": "接管環境",
-
   "dialog.bind.title": "綁定微程式",
   "dialog.bind.path_placeholder": "選擇單檔 .py 腳本（Tier 1）或微程式資料夾（Tier 2/3）...",
   "dialog.bind.file_btn": "檔案...",
@@ -187,13 +170,11 @@
   "dialog.bind.extra_deps_placeholder": "選填的 PEP 508 額外套件（每行一項）",
   "dialog.bind.sync_check": "自動解析依賴並轉移安裝至目標虛擬環境（含衝突檢查）",
   "dialog.bind.ok_btn": "綁定微程式",
-
   "dialog.dup.title": "阻斷重複的邏輯 App ID",
   "dialog.dup.banner": "邏輯識別碼「{app_id}」已綁定。\nLabEnv 會阻斷重複註冊以維護身分與使用者資料完整。",
   "dialog.dup.details": "既有綁定路徑：{existing}\n新目標路徑：{incoming}\n\n若您已搬移或重新命名此微程式，請選擇「變更綁定路徑」（保留環境、依賴聲明、擴充功能與 app_data）；否則請按「保留既有綁定」。",
   "dialog.dup.keep_btn": "保留既有綁定",
   "dialog.dup.relocate_btn": "變更綁定路徑",
-
   "dialog.conflict.title": "依賴衝突已阻斷",
   "dialog.conflict.banner": "已阻斷環境「{env_id}」的操作。\n既有已安裝套件未被覆蓋。",
   "dialog.conflict.claims_header": "衝突的依賴聲明",
@@ -202,7 +183,6 @@
   "dialog.conflict.col.specifier": "宣告版本規格",
   "dialog.conflict.diag_header": "求解器診斷訊息",
   "dialog.conflict.isolate_btn": "建立獨立隔離環境...",
-
   "dialog.drift.title": "確認套件版本變更",
   "dialog.drift.banner": "同步環境「{env_id}」將會變更既有套件版本。\n核准前請先檢視下列差異。",
   "dialog.drift.col.package": "套件",
@@ -210,7 +190,6 @@
   "dialog.drift.col.current": "目前版本",
   "dialog.drift.col.target": "目標版本",
   "dialog.drift.approve_btn": "核准並套用變更",
-
   "dialog.download.title": "有可用更新 - {target_id}",
   "dialog.download.header": "{target_type}：{target_id}  （{current} -> {latest}）",
   "dialog.download.unversioned": "未標記版本",
@@ -222,7 +201,6 @@
   "dialog.download.no_notes": "（未提供發行說明。）",
   "dialog.download.unverified_check": "我了解此發行版缺乏 SHA-256 驗證，仍允許下載至暫存區。",
   "dialog.download.ok_btn": "下載並於暫存區驗證",
-
   "dialog.consent.title": "核准更新 - {target_id}",
   "dialog.consent.conflict_summary": "更新 {target_id}（{current} -> {new_version}）因虛擬環境依賴衝突而被阻斷。",
   "dialog.consent.verified_summary": "SHA-256 驗證通過：{asset}\n雜湊：{digest}... | 版本：{current} -> {new_version}",
@@ -240,11 +218,9 @@
   "dialog.consent.rollback_note": "系統將保留前一版本槽位以供即時回滾；隔離的使用者資料（app_data）永不被修改。",
   "dialog.consent.decline_btn": "拒絕並捨棄",
   "dialog.consent.apply_btn": "核准並套用更新",
-
   "dialog.close.title": "尚有執行中任務",
   "dialog.close.body": "以下背景任務或受控微程式仍在執行中：\n\n{listing}\n\n現在關閉 LabEnv 將會取消這些任務並安全終止其子行程樹。確定要關閉嗎？",
   "dialog.close.running_app": "執行中微程式：{app_id}",
-
   "vm.task.bind_app": "綁定微程式（{name}）",
   "vm.task.relocate_app": "變更「{app_id}」路徑",
   "vm.task.mount_ext": "掛載擴充功能（{name}）",
@@ -261,7 +237,6 @@
   "vm.task.apply_update": "套用更新 {target_id} -> {version}",
   "vm.task.rollback_update": "回滾 {target_type}:{target_id}",
   "vm.task.prune_slots": "清理 {target_id} 舊槽位",
-
   "vm.status.bound": "已綁定「{app_id}」-> 環境「{env_id}」。",
   "vm.status.reused": "已複用「{app_id}」既有綁定 -> 環境「{env_id}」。",
   "vm.status.relocated": "已變更「{app_id}」路徑 -> {path}",
@@ -278,7 +253,6 @@
   "vm.status.discarded": "已捨棄「{target_id}」的暫存更新。",
   "vm.status.rolled_back": "已回滾 {target_type}:{target_id} -> {version}。",
   "vm.status.pruned": "已清理 {pruned} 個舊槽位；延後清理 {deferred} 個使用中槽位。",
-
   "cli.error.missing_gui": "錯誤：尚未安裝 PySide6-Essentials。請執行：uv pip install 'labenv[gui]'",
   "cli.error.prefix": "錯誤：{error}",
   "cli.error.confirm_required": "需要確認：{error}",
@@ -290,5 +264,36 @@
   "cli.app.relocated": "已變更「{app_id}」路徑 -> {root}（{entry}）",
   "cli.sync.up_to_date": "環境「{env_id}」已是最新狀態。",
   "cli.update.rolled_back": "已回滾 {target_type}:{target_id} -> {version}（{slot}）",
-  "cli.update.pruned": "已清理 {pruned} 個槽位；延後清理 {deferred} 個使用中槽位。"
+  "cli.update.pruned": "已清理 {pruned} 個槽位；延後清理 {deferred} 個使用中槽位。",
+  "envs.scan_btn": "掃描既有環境",
+  "scan.title": "掃描既有環境",
+  "scan.hint": "快速掃描僅讀取 pyvenv.cfg 與磁碟用量；套件載入與接管僅在您主動選擇時進行。",
+  "scan.run_btn": "選擇資料夾並掃描",
+  "scan.pick_root": "選擇要掃描的資料夾",
+  "scan.scanning": "掃描中...",
+  "scan.col.path": "路徑",
+  "scan.col.python": "Python",
+  "scan.col.size": "大小 (MiB)",
+  "scan.col.state": "狀態",
+  "scan.state.ok": "正常",
+  "scan.state.broken": "損毀",
+  "scan.state.blocked": "已阻擋（位於管理器自身環境內）",
+  "scan.summary": "找到 {count} 個環境，合計 {size} MiB。",
+  "scan.none": "未找到虛擬環境。",
+  "scan.adopt_btn": "接管所選項目",
+  "scan.adopted": "已接管環境「{env_id}」。",
+  "scan.packages_btn": "載入套件",
+  "scan.prune_btn": "清理 uv 快取",
+  "scan.prune_done": "已清理 uv 快取（僅限未使用項目）。",
+  "scan.error": "操作失敗：{message}",
+  "offline.label": "離線模式",
+  "offline.tooltip": "強制 uv --offline 並略過所有 GitHub 請求。",
+  "offline.status_on": "已啟用離線模式。",
+  "offline.status_off": "已停用離線模式。",
+  "doctor.export_btn": "匯出診斷資訊",
+  "doctor.export_title": "匯出診斷資訊",
+  "doctor.exported": "診斷資訊已寫入 {path}（已遮蔽權杖）。",
+  "cli.scan.none": "未找到虛擬環境。",
+  "cli.cache.pruned": "已清理 uv 快取（僅限未使用項目）。",
+  "cli.doctor.exported": "診斷資訊已寫入 {path}"
 }

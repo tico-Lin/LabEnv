@@ -64,6 +64,7 @@ class Settings:
     schema_version: int = 1
     theme: ThemeMode = "system"
     language: LanguageMode = "system"
+    offline_mode: bool = False
     default_python_version: str = "3.12"
     uv_binary_path: str | None = None
     pypi_index_url: str | None = None

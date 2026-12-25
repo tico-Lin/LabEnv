@@ -1,61 +1,49 @@
 {
   "app.window_title": "{name} {version} - Python 가상 환경 및 마이크로 앱 관리자",
   "app.brand_subtitle": "uv 거버너 v{version}",
-
   "nav.apps": "마이크로 앱",
   "nav.envs": "가상 환경",
   "nav.updates": "업데이트",
-
   "theme.label": "테마",
   "theme.system": "시스템 설정",
   "theme.light": "라이트",
   "theme.dark": "다크",
-
   "lang.label": "언어",
   "lang.system": "시스템 설정(자동)",
-
   "status.ready": "준비됨",
   "status.active_tasks": "활성 작업: {count}",
   "status.error_prefix": "오류: {message}",
-
   "common.cancel": "취소",
   "common.close": "닫기",
   "common.refresh": "새로 고침",
   "common.yes": "예",
   "common.no": "아니요",
   "common.tier_label": "Tier {tier}",
-
   "action.added": "추가됨",
   "action.upgraded": "업그레이드",
   "action.downgraded": "다운그레이드",
   "action.removed": "제거됨",
   "action.reinstalled": "재설치",
-
   "role.claimed": "지정됨",
   "role.transitive": "전이 의존성",
   "role.orphan": "미사용",
-
   "req_status.satisfied": "충족됨",
   "req_status.missing": "누락됨",
   "req_status.version_mismatch": "버전 불일치",
-
   "env_status.ready": "준비됨",
   "env_status.mutating": "동기화 중",
   "env_status.broken": "오류",
   "env.managed_centralized": "중앙 관리",
   "env.managed_adopted": "외부 연결",
-
   "update_status.update_available": "업데이트 가능",
   "update_status.up_to_date": "최신 상태",
   "update_status.offline": "오프라인",
   "update_status.rate_limited": "요청 제한",
   "update_status.no_repo": "저장소 없음",
   "update_status.not_checked": "미확인",
-
   "target_type.manager": "관리자",
   "target_type.extension": "확장 기능",
   "target_type.app": "앱",
-
   "terminal.title": "출력 콘솔",
   "terminal.idle": "대기 중",
   "terminal.running": "실행 중 ({count}개 활성)",
@@ -66,7 +54,6 @@
   "terminal.task_done": "[작업 완료] {title}\n",
   "terminal.task_failed": "[작업 실패] {title}: {error}\n",
   "terminal.cancelling": "[취소 중] {title}...\n",
-
   "apps.title": "마이크로 앱",
   "apps.search_placeholder": "app_id, 이름 또는 환경으로 필터링...",
   "apps.bind_btn": "앱 연결",
@@ -95,7 +82,6 @@
   "apps.pick_relocate_title": "'{app_id}'의 새 폴더 선택",
   "apps.unbind_title": "마이크로 앱 연결 해제",
   "apps.unbind_body": "LabEnv에서 '{app_id}' 연결을 해제할까요? 소스 파일과 app_data는 디스크에 유지됩니다.",
-
   "envs.title": "가상 환경 및 3계층 패키지 관리",
   "envs.create_btn": "환경 생성",
   "envs.adopt_btn": "환경 가져오기",
@@ -124,7 +110,6 @@
   "envs.host_col.name": "호스트 패키지",
   "envs.host_col.version": "버전",
   "envs.pick_adopt_title": "기존 가상 환경 디렉터리 선택",
-
   "updates.title": "3계층 제어 업데이트 (GitHub)",
   "updates.check_all_btn": "모두 확인",
   "updates.force_check_btn": "선택 항목 강제 확인",
@@ -144,7 +129,6 @@
   "updates.warnings_title": "업데이트 완료(안내 있음)",
   "updates.rollback_title": "롤백 확인",
   "updates.rollback_body": "{target_type}:{target_id} 항목을 보존된 이전 릴리스 슬롯으로 롤백할까요?",
-
   "dialog.create_env.title": "격리 가상 환경 생성",
   "dialog.create_env.adopt_title": "기존 가상 환경 가져오기",
   "dialog.create_env.env_id": "환경 ID:",
@@ -156,7 +140,6 @@
   "dialog.create_env.valid_id": "유효한 kebab-case 환경 ID입니다.",
   "dialog.create_env.ok_create": "환경 생성",
   "dialog.create_env.ok_adopt": "환경 가져오기",
-
   "dialog.bind.title": "마이크로 앱 연결",
   "dialog.bind.path_placeholder": ".py 스크립트(Tier 1) 또는 앱 폴더(Tier 2/3)를 선택하세요...",
   "dialog.bind.file_btn": "파일...",
@@ -187,13 +170,11 @@
   "dialog.bind.extra_deps_placeholder": "선택적 추가 PEP 508 의존성 (한 줄에 하나씩)",
   "dialog.bind.sync_check": "대상 가상 환경으로 의존성을 자동 전송 및 충돌 검사",
   "dialog.bind.ok_btn": "마이크로 앱 연결",
-
   "dialog.dup.title": "중복된 논리 App ID 차단됨",
   "dialog.dup.banner": "논리 app_id '{app_id}'는 이미 연결되어 있습니다.\nID와 사용자 데이터를 보호하기 위해 중복 등록을 차단합니다.",
   "dialog.dup.details": "기존 연결 경로: {existing}\n새 대상 경로: {incoming}\n\n앱을 이동하거나 이름을 바꾼 경우 '연결 경로 변경'(환경, 요구사항, 확장 기능, app_data 유지)을, 취소하려면 '기존 연결 유지'를 선택하세요.",
   "dialog.dup.keep_btn": "기존 연결 유지",
   "dialog.dup.relocate_btn": "연결 경로 변경",
-
   "dialog.conflict.title": "의존성 충돌 차단됨",
   "dialog.conflict.banner": "환경 '{env_id}' 작업이 차단되었습니다.\n기존 패키지는 덮어쓰지 않았습니다.",
   "dialog.conflict.claims_header": "충돌하는 요구사항",
@@ -202,7 +183,6 @@
   "dialog.conflict.col.specifier": "선언 버전 조건",
   "dialog.conflict.diag_header": "리졸버 진단",
   "dialog.conflict.isolate_btn": "전용 격리 가상 환경 생성...",
-
   "dialog.drift.title": "패키지 버전 변경 확인",
   "dialog.drift.banner": "환경 '{env_id}' 동기화로 기존 패키지가 변경됩니다.\n승인 전에 아래 차이를 확인하세요.",
   "dialog.drift.col.package": "패키지",
@@ -210,7 +190,6 @@
   "dialog.drift.col.current": "현재",
   "dialog.drift.col.target": "대상",
   "dialog.drift.approve_btn": "승인 및 적용",
-
   "dialog.download.title": "업데이트 가능 - {target_id}",
   "dialog.download.header": "{target_type}: {target_id}  ({current} -> {latest})",
   "dialog.download.unversioned": "버전 없음",
@@ -222,7 +201,6 @@
   "dialog.download.no_notes": "(제공된 릴리스 노트가 없습니다.)",
   "dialog.download.unverified_check": "이 릴리스에 SHA-256 검증이 없음을 인지하며 스테이징 다운로드를 허용합니다.",
   "dialog.download.ok_btn": "다운로드 및 스테이징 검증",
-
   "dialog.consent.title": "업데이트 승인 - {target_id}",
   "dialog.consent.conflict_summary": "{target_id} 업데이트({current} -> {new_version})가 가상 환경 의존성 충돌로 차단되었습니다.",
   "dialog.consent.verified_summary": "SHA-256 검증됨: {asset}\n다이제스트: {digest}... | 버전: {current} -> {new_version}",
@@ -240,11 +218,9 @@
   "dialog.consent.rollback_note": "이전 버전 슬롯은 즉시 롤백을 위해 보존되며, 격리된 사용자 데이터(app_data)는 수정되지 않습니다.",
   "dialog.consent.decline_btn": "거부 및 삭제",
   "dialog.consent.apply_btn": "승인 및 업데이트 적용",
-
   "dialog.close.title": "진행 중인 작업 있음",
   "dialog.close.body": "다음 백그라운드 작업 또는 관리 중인 앱이 아직 실행 중입니다:\n\n{listing}\n\n지금 LabEnv를 닫으면 해당 작업이 취소되고 하위 프로세스 트리가 안전하게 종료됩니다. 닫을까요?",
   "dialog.close.running_app": "실행 중인 앱: {app_id}",
-
   "vm.task.bind_app": "마이크로 앱 연결 ({name})",
   "vm.task.relocate_app": "'{app_id}' 경로 변경",
   "vm.task.mount_ext": "확장 기능 마운트 ({name})",
@@ -261,7 +237,6 @@
   "vm.task.apply_update": "{target_id} -> {version} 업데이트 적용",
   "vm.task.rollback_update": "{target_type}:{target_id} 롤백",
   "vm.task.prune_slots": "{target_id} 구버전 슬롯 정리",
-
   "vm.status.bound": "'{app_id}' -> 환경 '{env_id}'에 연결되었습니다.",
   "vm.status.reused": "'{app_id}'의 기존 연결을 재사용합니다 -> 환경 '{env_id}'.",
   "vm.status.relocated": "'{app_id}' 경로 변경 -> {path}",
@@ -278,7 +253,6 @@
   "vm.status.discarded": "'{target_id}' 스테이징 업데이트를 삭제했습니다.",
   "vm.status.rolled_back": "{target_type}:{target_id} 롤백 -> {version}.",
   "vm.status.pruned": "구버전 슬롯 {pruned}개 정리; 활성 슬롯 {deferred}개 연기됨.",
-
   "cli.error.missing_gui": "오류: PySide6-Essentials가 설치되어 있지 않습니다. 실행: uv pip install 'labenv[gui]'",
   "cli.error.prefix": "오류: {error}",
   "cli.error.confirm_required": "확인 필요: {error}",
@@ -290,5 +264,36 @@
   "cli.app.relocated": "'{app_id}' 경로 변경 -> {root} ({entry})",
   "cli.sync.up_to_date": "환경 '{env_id}'가 이미 최신 상태입니다.",
   "cli.update.rolled_back": "{target_type}:{target_id} 롤백 -> {version} ({slot})",
-  "cli.update.pruned": "슬롯 {pruned}개 정리; 활성 슬롯 {deferred}개 연기됨."
+  "cli.update.pruned": "슬롯 {pruned}개 정리; 활성 슬롯 {deferred}개 연기됨.",
+  "envs.scan_btn": "기존 환경 스캔",
+  "scan.title": "기존 환경 스캔",
+  "scan.hint": "빠른 스캔은 pyvenv.cfg와 디스크 사용량만 읽습니다. 패키지 로드와 가져오기는 선택할 때만 수행됩니다.",
+  "scan.run_btn": "폴더 선택 후 스캔",
+  "scan.pick_root": "스캔할 폴더 선택",
+  "scan.scanning": "스캔 중...",
+  "scan.col.path": "경로",
+  "scan.col.python": "Python",
+  "scan.col.size": "크기 (MiB)",
+  "scan.col.state": "상태",
+  "scan.state.ok": "정상",
+  "scan.state.broken": "손상",
+  "scan.state.blocked": "차단됨(관리자 자체 환경 내부)",
+  "scan.summary": "환경 {count}개 발견, 총 {size} MiB.",
+  "scan.none": "가상 환경을 찾지 못했습니다.",
+  "scan.adopt_btn": "선택 항목 가져오기",
+  "scan.adopted": "환경 '{env_id}'을(를) 가져왔습니다.",
+  "scan.packages_btn": "패키지 불러오기",
+  "scan.prune_btn": "uv 캐시 정리",
+  "scan.prune_done": "uv 캐시를 정리했습니다(미사용 항목만).",
+  "scan.error": "작업 실패: {message}",
+  "offline.label": "오프라인 모드",
+  "offline.tooltip": "uv --offline을 강제하고 모든 GitHub 요청을 건너뜁니다.",
+  "offline.status_on": "오프라인 모드가 켜졌습니다.",
+  "offline.status_off": "오프라인 모드가 꺼졌습니다.",
+  "doctor.export_btn": "진단 정보 내보내기",
+  "doctor.export_title": "진단 정보 내보내기",
+  "doctor.exported": "진단 정보를 {path}에 저장했습니다(토큰 마스킹됨).",
+  "cli.scan.none": "가상 환경을 찾지 못했습니다.",
+  "cli.cache.pruned": "uv 캐시를 정리했습니다(미사용 항목만).",
+  "cli.doctor.exported": "진단 정보를 {path}에 저장했습니다"
 }

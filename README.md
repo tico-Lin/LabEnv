@@ -38,6 +38,24 @@ LabEnv includes full built-in localization across both the CLI and desktop GUI w
 
 ## Installation & Quick Start
 
+### One-click install (`install.cmd` / `install.sh`)
+
+No MSI, no preinstalled Python, no administrator rights. The bootstrap script inventories your machine, lets you choose the install folder (native folder picker on Windows), fetches a standalone `uv` and a managed Python 3.12 if needed, builds an isolated A/B slot, verifies the release wheel against `checksums.txt` (SHA-256), creates optional shortcuts (no console window) and writes an uninstaller.
+
+```bat
+:: Windows (double-click or run in cmd)
+installers\install.cmd
+```
+
+```bash
+# Linux / macOS
+bash installers/install.sh
+```
+
+Files: [`install.cmd`](installers/install.cmd), [`install.sh`](installers/install.sh).
+
+Set `LABENV_INSTALL_VERSION` to pin a release. Pass `/Y` (Windows) or `--yes` (POSIX) for unattended installs, and `/WHEEL file` or `--wheel file` with `/OFFLINE` or `--offline` to install from a local wheel without network access.
+
 ### Requirements
 
 - Python `3.12+`
@@ -101,8 +119,7 @@ labenv/
 ├── pyproject.toml                   # Layered dependencies (zero-Qt core; PySide6-Essentials in [gui] extra)
 ├── INTEGRATION_STANDARD.md          # Three-tier calibration spec (Minimum / Recommended / Optimal)
 ├── docs/                            # Localized introduction pages (zh-TW, zh-CN, ja, ko, de, fr)
-├── scripts/
-│   └── self_update_helper.py        # Detached pure-pointer self-updater with healthcheck rollback
+├── installers/                      # installer scripts (`install.cmd`, `install.sh`)
 ├── src/labenv/
 │   ├── cli.py                       # Fast zero-Qt CLI Env Broker (`labenv`)
 │   ├── core/                        # Pure-Python core layer (strictly forbids importing PySide6)
@@ -117,7 +134,9 @@ labenv/
 │   │   ├── uv_engine.py             # uv wrapper & --dry-run JSON diff parser
 │   │   ├── resolver.py              # 3-tier inventory, joint-claim conflict blocker & drift guard
 │   │   ├── updater.py               # GitHub 3-tier controlled updater, SHA-256, Zip-Slip & deferred prune
-│   │   └── broker.py                # High-level Env Broker facade
+│   │   ├── broker.py                # High-level Env Broker facade
+│   │   ├── scanner.py / doctor.py   # scan existing envs / diagnostics (`labenv doctor`)
+│   │   └── launcher.py / self_update.py / self_update_helper.py  # stdlib-only launcher shim and detached self-update helper
 │   └── ui/                          # PySide6-Essentials MVVM presentation layer
 │       ├── app.py                   # `labenv-gui` entrypoint & Qt 6 PassThrough High-DPI scaling
 │       ├── i18n.py                  # Qt LanguageManager wrapping I18nCatalog for live retranslation

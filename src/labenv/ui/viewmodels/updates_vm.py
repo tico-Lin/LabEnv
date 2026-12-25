@@ -185,6 +185,7 @@ class UpdatesViewModel(QObject):
                 extra_uv_args=extra_uv_args,
                 on_output=ctx.stdout_callback(),
                 cancel_token=ctx.cancel_token,
+                defer_manager_switch=(proposal.target_type == "manager"),
             )
 
         def _on_ok(res: UpdateApplyResult) -> None:

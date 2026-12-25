@@ -34,6 +34,7 @@ from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 from labenv.ui.viewmodels.envs_vm import EnvsViewModel
+from labenv.ui.views.dialogs.scan_dialog import ScanDialog
 from labenv.ui.views.dialogs.conflict_dialog import ConflictDialog, VersionDriftDialog
 
 
@@ -113,6 +114,7 @@ class EnvsView(QWidget):
         self._app_claims: list[AppRequirementStatus] = []
         self._host_pythons: list[HostPythonInfo] = []
         self._host_pkgs: list[InstalledPackage] = []
+        self._scan_dialog: ScanDialog | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 12)
@@ -138,6 +140,10 @@ class EnvsView(QWidget):
         self.sync_btn.setEnabled(False)
         self.sync_btn.clicked.connect(self._sync_selected_env)
         top.addWidget(self.sync_btn)
+
+        self.scan_btn = QPushButton()
+        self.scan_btn.clicked.connect(self.open_scan_dialog)
+        top.addWidget(self.scan_btn)
 
         self.refresh_btn = QPushButton()
         self.refresh_btn.clicked.connect(self.vm.refresh_envs)
@@ -246,6 +252,9 @@ class EnvsView(QWidget):
         self.adopt_btn.setText(self._t("envs.adopt_btn"))
         self.sync_btn.setText(self._t("envs.sync_btn"))
         self.refresh_btn.setText(self._t("common.refresh"))
+        self.scan_btn.setText(self._t("envs.scan_btn"))
+        if self._scan_dialog is not None:
+            self._scan_dialog.retranslate_ui()
         self.envs_table.setHorizontalHeaderLabels(
             [
                 self._t("envs.col.env_id"),
@@ -404,6 +413,18 @@ class EnvsView(QWidget):
                 display_name=dlg.name_edit.text().strip() or None,
                 python=dlg.python_edit.text().strip() or None,
             )
+
+    def open_scan_dialog(self) -> ScanDialog:
+        dlg = ScanDialog(
+            self.vm.broker,
+            i18n=self._i18n,
+            on_adopted=self.vm.refresh_envs,
+            parent=self,
+        )
+        self._scan_dialog = dlg
+        dlg.finished.connect(lambda _r: setattr(self, "_scan_dialog", None))
+        dlg.open()
+        return dlg
 
     def _adopt_env_dialog(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, self._t("envs.pick_adopt_title"))

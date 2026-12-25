@@ -15,14 +15,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Install uv and Python 3.12
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
           python-version: "3.12"
 
       - name: Build clean release archives, Python distributions, and GNU sha256sum checksums.txt
@@ -40,12 +41,36 @@ jobs:
 
           uv build --out-dir dist
 
+          cp installers/install.cmd installers/install.sh dist/
+
           (
             cd dist
-            sha256sum *.zip *.tar.gz *.whl > checksums.txt
+            sha256sum *.zip *.tar.gz *.whl install.cmd install.sh > checksums.txt
             sha256sum -c checksums.txt
           )
           cat dist/checksums.txt
+
+      - name: Verify wheel contents (self-update helper, launcher, 7 locales)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob
+          import zipfile
+
+          wheel = glob.glob("dist/*.whl")
+          assert len(wheel) == 1, wheel
+          names = set(zipfile.ZipFile(wheel[0]).namelist())
+          required = [
+              "labenv/core/self_update_helper.py",
+              "labenv/core/launcher.py",
+          ] + [
+              f"labenv/core/locales/{loc}.json"
+              for loc in ("en", "zh-TW", "zh-CN", "ja", "ko", "de", "fr")
+          ]
+          missing = [r for r in required if r not in names]
+          assert not missing, f"Wheel is missing: {missing}"
+          print("Wheel content verified.")
+          PY
 
       - name: Verify archives and checksums.txt against LabEnv Stage 3.2 updater contract
         run: |
@@ -65,6 +90,8 @@ jobs:
           checksums = parse_checksums_txt((dist / "checksums.txt").read_text(encoding="utf-8"))
           archives = list(dist.glob("labenv-manager-*-any.zip")) + list(dist.glob("labenv-manager-*-any.tar.gz"))
           assert len(archives) == 2, f"Expected zip + tar.gz archives, got {archives}"
+          for installer in ("install.cmd", "install.sh"):
+              assert checksums.get(installer) == compute_file_sha256(dist / installer), installer
 
           for arch in archives:
               expected = checksums.get(arch.name)
@@ -78,11 +105,13 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
             dist/*.zip
             dist/*.tar.gz
             dist/*.whl
+            dist/install.cmd
+            dist/install.sh
             dist/checksums.txt

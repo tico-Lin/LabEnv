@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.2.0] - Unreleased
+
 ### Added
+- **Dependency-free bootstrap installers** (`installers/install.cmd`, `installers/install.sh`): 4-step flow (inventory, interactive setup with native Windows folder picker, isolated build with standalone `uv` and managed Python 3.12, generated uninstaller). SHA-256 verification against `checksums.txt`, `LABENV_INSTALL_VERSION`, local-wheel offline installs, optional no-console shortcuts and user `PATH` entry.
+- **Launcher shim** (`labenv.core.launcher`): stdlib-only dispatcher that reads `manager_active_slot.json` and falls back to the previous slot, `slot_a`, or any valid slot, so desktop shortcuts survive A/B switches.
+- **Self-update spawner** (`labenv.core.self_update`): copies the helper to the system temp directory and starts it detached, avoiding Windows file locks. Wired into `ControlledUpdater._apply_manager_update` (with deferred wait-for-PID mode enabled automatically for GUI manager updates).
+- **Existing environment scanner** (`labenv.core.scanner`): `labenv env scan [paths...]` and a GUI "Scan existing environments" dialog. Fast tier reads `pyvenv.cfg`, disk usage and broken state; packages and adoption only on demand, always through the self-isolation check. `labenv env cache-prune` / GUI button run `uv cache prune`.
+- **Offline mode**: `Settings.offline_mode`, CLI `--offline`, GUI toggle. Forces `uv --offline` and skips every GitHub request.
+- **Diagnostics** (`labenv.core.doctor`): `labenv doctor [--json] [--export FILE]` and GUI "Export diagnostics"; all output passes through token redaction.
+- All new UI strings added to the 7 locale catalogs with live retranslation.
+
+### Changed
+- `self_update_helper.py` moved from `scripts/` into the package (`labenv/core/self_update_helper.py`) so wheels include it.
+- `labenv-gui` is now a `[project.gui-scripts]` entry point (no console window on Windows).
+- CI: `actions/checkout@v7`, `astral-sh/setup-uv@v10.4.2`, `cache-dependency-glob`, installer static checks, Windows GUI PE subsystem check, and offline smoke tests for both `install.sh` (Linux) and `install.cmd` (Windows). Release: `install.cmd` / `install.sh` published and listed in `checksums.txt`; wheel contents verified.
+
+### Added (i18n and documentation, previously unreleased)
 - **Full Internal Internationalization (i18n)**:
   - Zero-Qt pure-Python i18n engine (`labenv.core.i18n`) with 7 built-in JSON locale catalogs (`en`, `zh-TW`, `zh-CN`, `ja`, `ko`, `de`, `fr`), automatic Windows UI LCID and POSIX locale detection, `LABENV_LANG` override, and English fallback.
   - Added `Settings.language` persistence, CLI `--lang` option (leaving `--json` keys stable in English), and `labenv-gui --lang`.
