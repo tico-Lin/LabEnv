@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+- **System Python Package Cleanup & One-Shot Elevation** (`labenv.core.elevated`, `labenv.core.scanner`, `labenv.core.resolver`):
+  - Always pass `--system` to `uv pip install` / `install --upgrade` / `uninstall` when targeting non-venv system Pythons (no `pyvenv.cfg`).
+  - Strip PEP 508 version operators down to canonical package names on `uninstall` and block accidental removal of `pip`, `setuptools`, and `wheel` unless explicitly acknowledged.
+  - Classify package locations as `Global` vs `User-site` (`%APPDATA%\Python\...` / `~/.local/lib/...`); remove `User-site` packages unprivileged via `<sys_python> -m pip uninstall -y` without UAC and batch all `Global` removals into a single UAC prompt.
+  - Narrow self-isolation checks in `elevated.py` to block `sys.prefix` / overlapping active `site-packages` while allowing management of a separate system Python (`sys.base_prefix` when isolated).
+  - Add `--python-preference only-managed` in `installers/install.cmd` and `installers/install.sh` (when non-offline) so fresh LabEnv installs use their own managed Python instead of borrowing the user's system Python.
+- **Batch Removal UI & Error Diagnostics** (`EnvsView`, `ScanDialog`, `ElevatedPackageDialog`, `ElevatedErrorDialog`):
+  - Added checkable 3-column (`Package`, `Version`, `Location`) tables, "Select all 3rd-party (keep pip/setuptools/wheel)", "Clear selection", and "Remove selected (N)" batch cleanup across `EnvsView` and `ScanDialog`, localized across all 7 languages.
+  - Added copyable `ElevatedErrorDialog` displaying redacted command, exit code, `stdout`, and `stderr` on failure.
 
 ## [0.2.0] - 2026-12-26
 

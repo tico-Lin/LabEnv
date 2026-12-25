@@ -384,5 +384,18 @@
   "lang.switched": "Langue changée en {language}.",
   "lang.save_failed": "Échec de l'enregistrement des paramètres : {error}",
   "cwd_policy.caller": "Répertoire appelant",
-  "cwd_policy.app_root": "Dossier de l'app"
+  "cwd_policy.app_root": "Dossier de l'app",
+  "envs.host_col.scope": "Emplacement",
+  "pkg.scope.global": "Global",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "Tout sélectionner (hors pip/setuptools/wheel)",
+  "elevated.clear_sel_btn": "Effacer la sélection",
+  "elevated.batch_remove_btn": "Supprimer la sélection ({count})",
+  "elevated.batch_summary": "{total} sélectionné(s) : {global_count} Global (1 invite admin), {user_count} User-site (sans admin).",
+  "elevated.protected_warning": "ATTENTION : paquets système protégés sélectionnés ({packages}). Leur suppression peut casser pip.",
+  "elevated.protected_ack": "Je comprends le risque et j'autorise la suppression de ces paquets protégés.",
+  "elevated.batch_removed": "{count} paquet(s) supprimé(s) avec succès.",
+  "elevated.error_dialog_title": "Échec de l'opération",
+  "elevated.error_dialog_intro": "L'opération a échoué. Consultez ou copiez le diagnostic masqué ci-dessous :",
+  "elevated.copy_details_btn": "Copier les détails"
 }

@@ -384,5 +384,18 @@
   "lang.switched": "Sprache auf {language} umgestellt.",
   "lang.save_failed": "Einstellungen konnten nicht gespeichert werden: {error}",
   "cwd_policy.caller": "Aufrufer-Verzeichnis",
-  "cwd_policy.app_root": "App-Ordner"
+  "cwd_policy.app_root": "App-Ordner",
+  "envs.host_col.scope": "Ort",
+  "pkg.scope.global": "Global",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "Alle Drittanbieter wählen (pip/setuptools/wheel behalten)",
+  "elevated.clear_sel_btn": "Auswahl aufheben",
+  "elevated.batch_remove_btn": "Auswahl entfernen ({count})",
+  "elevated.batch_summary": "{total} gewählt: {global_count} Global (1x Admin), {user_count} User-site (ohne Admin).",
+  "elevated.protected_warning": "WARNUNG: Geschützte Kernpakete gewählt ({packages}). Entfernen kann pip beschädigen.",
+  "elevated.protected_ack": "Ich kenne das Risiko und erlaube das Entfernen dieser Kernpakete.",
+  "elevated.batch_removed": "{count} Paket(e) erfolgreich entfernt.",
+  "elevated.error_dialog_title": "Paketaktion fehlgeschlagen",
+  "elevated.error_dialog_intro": "Der Vorgang wurde mit einem Fehler beendet. Bereinigte Diagnose prüfen oder kopieren:",
+  "elevated.copy_details_btn": "Details kopieren"
 }

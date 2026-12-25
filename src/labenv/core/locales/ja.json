@@ -384,5 +384,18 @@
   "lang.switched": "表示言語を {language} に切り替えました。",
   "lang.save_failed": "設定の保存に失敗しました：{error}",
   "cwd_policy.caller": "呼び出し元ディレクトリ",
-  "cwd_policy.app_root": "アプリフォルダ"
+  "cwd_policy.app_root": "アプリフォルダ",
+  "envs.host_col.scope": "配置場所",
+  "pkg.scope.global": "グローバル",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "サードパーティを全選択（pip/setuptools/wheel を除外）",
+  "elevated.clear_sel_btn": "選択解除",
+  "elevated.batch_remove_btn": "選択項目を削除（{count}）",
+  "elevated.batch_summary": "{total} 件選択：グローバル {global_count} 件（昇格 1 回）、User-site {user_count} 件（権限不要）。",
+  "elevated.protected_warning": "警告：保護されたコアパッケージ（{packages}）が含まれています。削除すると pip が壊れる恐れがあります。",
+  "elevated.protected_ack": "リスクを理解し、保護されたコアパッケージの削除を許可します。",
+  "elevated.batch_removed": "{count} 件のパッケージを削除しました。",
+  "elevated.error_dialog_title": "パッケージ操作エラー",
+  "elevated.error_dialog_intro": "操作がエラーで終了しました。以下のマスク済み診断内容を確認・コピーしてください：",
+  "elevated.copy_details_btn": "詳細をコピー"
 }

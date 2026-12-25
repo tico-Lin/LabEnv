@@ -384,5 +384,18 @@
   "lang.switched": "인터페이스 언어가 {language}(으)로 변경되었습니다.",
   "lang.save_failed": "설정 저장 실패: {error}",
   "cwd_policy.caller": "호출 디렉터리",
-  "cwd_policy.app_root": "앱 폴더"
+  "cwd_policy.app_root": "앱 폴더",
+  "envs.host_col.scope": "설치 위치",
+  "pkg.scope.global": "전역",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "서드파티 전체 선택 (pip/setuptools/wheel 유지)",
+  "elevated.clear_sel_btn": "선택 해제",
+  "elevated.batch_remove_btn": "선택 항목 제거 ({count})",
+  "elevated.batch_summary": "총 {total}개 선택: 전역 {global_count}개 (관리자 1회), User-site {user_count}개 (권한 불필요).",
+  "elevated.protected_warning": "경고: 보호된 핵심 패키지({packages})가 포함되어 있습니다. 제거 시 pip가 손상될 수 있습니다.",
+  "elevated.protected_ack": "위험을 이해했으며 보호된 핵심 패키지 제거를 허용합니다.",
+  "elevated.batch_removed": "패키지 {count}개를 성공적으로 제거했습니다.",
+  "elevated.error_dialog_title": "패키지 작업 실패",
+  "elevated.error_dialog_intro": "작업이 오류로 종료되었습니다. 아래 마스킹된 진단 정보를 확인하거나 복사하세요:",
+  "elevated.copy_details_btn": "세부 정보 복사"
 }

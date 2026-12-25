@@ -123,7 +123,9 @@ def test_discover_windows_system_pythons_pep514_fixed_and_user_site_without_path
     assert all(i.kind == "system_python" for i in items)
 
     user_entry = next(i for i in items if i.source == "user_site")
-    assert scanner.list_packages_direct(user_entry) == [{"name": "pytest", "version": "8.3.0"}]
+    assert scanner.list_packages_direct(user_entry) == [
+        {"name": "pytest", "version": "8.3.0", "scope": "user_site"}
+    ]
 
 
 def test_discover_posix_system_pythons_without_path(tmp_path: Path) -> None:
@@ -223,7 +225,9 @@ def test_conda_detection_hit_and_stop_and_skip_pruning(tmp_path: Path) -> None:
     assert len(found) == 1
     assert found[0].kind == "conda"
     assert found[0].python_version == "3.11.10"
-    assert scanner.list_packages_direct(found[0]) == [{"name": "pandas", "version": "2.2.3"}]
+    assert scanner.list_packages_direct(found[0]) == [
+        {"name": "pandas", "version": "2.2.3", "scope": "global"}
+    ]
 
 
 def test_windows_cloud_and_offline_attribute_mask() -> None:

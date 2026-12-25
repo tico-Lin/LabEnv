@@ -355,6 +355,36 @@ def discover_site_packages(
     return unique
 
 
+def discover_matching_user_site(
+    version: str | None,
+    *,
+    is_windows: bool | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> list[Path]:
+    """Return existing user-site directories matching *version* (e.g. '3.12.8')."""
+    if not version:
+        return []
+    m = re.search(r"(\d+)\.(\d+)", version)
+    if not m:
+        return []
+    major, minor = m.group(1), m.group(2)
+    win = is_windows_platform(is_windows)
+    env_map = env if env is not None else os.environ
+    home_dir = home if home is not None else Path.home()
+    candidates: list[Path] = []
+    if win:
+        roaming = (
+            Path(env_map["APPDATA"])
+            if env_map.get("APPDATA")
+            else (home_dir / "AppData" / "Roaming")
+        )
+        candidates.append(roaming / "Python" / f"Python{major}{minor}" / "site-packages")
+    else:
+        candidates.append(home_dir / ".local" / "lib" / f"python{major}.{minor}" / "site-packages")
+    return [c for c in candidates if c.is_dir()]
+
+
 def _read_dist_entry(entry_path: Path) -> tuple[str, str] | None:
     """Parse a single .dist-info or .egg-info directory/file via PathDistribution."""
     name: str | None = None
@@ -402,8 +432,14 @@ def list_packages_direct(
     target: ScannedEnv | Path | str,
     *,
     site_packages_dirs: Sequence[Path | str] | None = None,
+    is_windows: bool | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
 ) -> list[dict[str, str]]:
     """Read installed packages directly from .dist-info/.egg-info with ZERO subprocesses."""
+    force_user_site = False
+    if isinstance(target, ScannedEnv) and target.source == "user_site":
+        force_user_site = True
     if site_packages_dirs is not None:
         sp_dirs = [Path(p) for p in site_packages_dirs]
     elif isinstance(target, ScannedEnv):
@@ -414,15 +450,23 @@ def list_packages_direct(
                 Path(target.path),
                 kind=target.kind,
                 executable=Path(target.executable) if target.executable else None,
+                is_windows=is_windows,
             )
     else:
         root = Path(target)
-        sp_dirs = discover_site_packages(root)
+        sp_dirs = discover_site_packages(root, is_windows=is_windows)
 
-    by_norm: dict[str, dict[str, str]] = {}
+    from .elevated import classify_site_packages_scope
+
+    by_key: dict[tuple[str, str], dict[str, str]] = {}
     for sp in sp_dirs:
         if not sp.is_dir():
             continue
+        scope = (
+            "user_site"
+            if force_user_site
+            else classify_site_packages_scope(sp, is_windows=is_windows, home=home, env=env)
+        )
         try:
             with os.scandir(sp) as it:
                 for entry in it:
@@ -434,24 +478,38 @@ def list_packages_direct(
                         continue
                     pkg_name, pkg_ver = parsed
                     norm = _normalize_pkg_name(pkg_name)
-                    if norm not in by_norm:
-                        by_norm[norm] = {"name": pkg_name, "version": pkg_ver}
+                    dedup_key = (norm, scope)
+                    if dedup_key not in by_key:
+                        by_key[dedup_key] = {"name": pkg_name, "version": pkg_ver, "scope": scope}
         except OSError:
             continue
 
-    return sorted(by_norm.values(), key=lambda item: item["name"].lower())
+    return sorted(by_key.values(), key=lambda item: (item["name"].lower(), item["scope"]))
 
 
 def deep_list_packages(broker, env: ScannedEnv) -> list[dict]:
     """Read packages directly from metadata first (works even on broken envs); fall back to uv."""
-    direct = list_packages_direct(env)
+    if env.kind == "system_python" and env.source != "user_site":
+        sp_dirs = [Path(p) for p in env.site_packages] or discover_site_packages(
+            Path(env.path),
+            kind=env.kind,
+            executable=Path(env.executable) if env.executable else None,
+        )
+        existing_keys = {_dedup_key(p) for p in sp_dirs}
+        for up in discover_matching_user_site(env.python_version):
+            if _dedup_key(up) not in existing_keys:
+                sp_dirs.append(up)
+                existing_keys.add(_dedup_key(up))
+        direct = list_packages_direct(env, site_packages_dirs=sp_dirs)
+    else:
+        direct = list_packages_direct(env)
     if direct:
         return direct
     if env.kind == "venv" and not env.broken and broker is not None:
         py = Path(env.executable) if env.executable else venv_python_path(Path(env.path))
         if py.exists():
             pkgs = broker.uv.list_packages(py)
-            return [{"name": p.name, "version": p.version} for p in pkgs]
+            return [{"name": p.name, "version": p.version, "scope": "global"} for p in pkgs]
     return []
 
 
@@ -654,13 +712,19 @@ def _make_system_python_entry(
     resolved_ver = version or _extract_py_version_from_dir(env_path) or _infer_version_from_site_packages(sp_dirs)
     exe_exists = executable.exists() if executable is not None else False
     broken = executable is not None and not exe_exists
+    from .elevated import is_safe_system_python_target
+
     return ScannedEnv(
         path=str(env_path),
         python_version=resolved_ver,
         disk_bytes=0,
         broken=broken,
         reason="interpreter_missing" if broken else None,
-        isolated_from_manager=_check_isolated(env_path),
+        isolated_from_manager=(
+            is_safe_system_python_target(executable)
+            if executable is not None
+            else _check_isolated(env_path)
+        ),
         suggested_env_id=suggest_env_id(env_path),
         kind="system_python",
         source=source,

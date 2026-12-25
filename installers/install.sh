@@ -133,11 +133,16 @@ if [ -z "$UV_BIN" ]; then
 fi
 
 UV_OFF=()
-[ "$OFFLINE" -eq 1 ] && UV_OFF=(--offline)
+UV_PY_PREF=()
+if [ "$OFFLINE" -eq 1 ]; then
+  UV_OFF=(--offline)
+else
+  UV_PY_PREF=(--python-preference only-managed)
+fi
 
 SLOT="$INSTALL_DIR/slots/slot_a"
 [ ! -d "$SLOT" ] || { say "  replacing existing slot_a"; rm -rf "$SLOT"; }
-"$UV_BIN" "${UV_OFF[@]}" venv --python 3.12 "$SLOT" >/dev/null
+"$UV_BIN" "${UV_OFF[@]}" venv "${UV_PY_PREF[@]}" --python 3.12 "$SLOT" >/dev/null
 say "  slot_a created with managed Python 3.12"
 
 if [ -z "$WHEEL" ]; then

@@ -212,20 +212,44 @@ def test_elevated_build_command_and_injection_guards(tmp_path: Path) -> None:
     fake_sys_py.parent.mkdir(parents=True)
     fake_sys_py.write_text("", encoding="utf-8")
 
+    # Non-venv system Python MUST include --system for install, upgrade, and uninstall.
     cmd_install = elevated.build_uv_package_command(
         fake_uv, fake_sys_py, "install", ["requests>=2.31"], offline=True
     )
     assert "--offline" in cmd_install
-    assert cmd_install[2:5] == ["pip", "install", "--python"]
+    assert cmd_install[2:6] == ["pip", "install", "--system", "--python"]
     assert "requests>=2.31" in cmd_install
 
     cmd_up = elevated.build_uv_package_command(
         fake_uv, fake_sys_py, "upgrade", ["numpy"], allow_break_system_packages=True
     )
+    assert cmd_up[1:5] == ["pip", "install", "--system", "--python"]
     assert "--upgrade" in cmd_up and "--break-system-packages" in cmd_up
 
-    cmd_rm = elevated.build_uv_package_command(fake_uv, fake_sys_py, "uninstall", ["scipy"])
-    assert cmd_rm[1:4] == ["pip", "uninstall", "--python"]
+    # Uninstall strips PEP 508 version operators down to canonical package names.
+    cmd_rm = elevated.build_uv_package_command(
+        fake_uv, fake_sys_py, "uninstall", ["SciPy>=1.14.0", "requests[socks]==2.32.0", "scipy"]
+    )
+    assert cmd_rm[1:5] == ["pip", "uninstall", "--system", "--python"]
+    assert cmd_rm[-2:] == ["scipy", "requests"]
+
+    # Venv target (has pyvenv.cfg) MUST omit --system.
+    venv_root = tmp_path / "some_venv"
+    venv_py = venv_root / "bin" / "python3"
+    venv_py.parent.mkdir(parents=True)
+    venv_py.write_text("", encoding="utf-8")
+    (venv_root / "pyvenv.cfg").write_text("include-system-site-packages = false\n", encoding="utf-8")
+    cmd_venv_rm = elevated.build_uv_package_command(fake_uv, venv_py, "uninstall", ["scipy"])
+    assert "--system" not in cmd_venv_rm
+
+    # Protected core packaging tools blocked on uninstall unless explicitly overridden.
+    for core_pkg in ("pip", "setuptools", "wheel", "Pip>=24.0"):
+        with pytest.raises(ValidationError, match="Protected core package"):
+            elevated.build_uv_package_command(fake_uv, fake_sys_py, "uninstall", [core_pkg])
+    cmd_prot = elevated.build_uv_package_command(
+        fake_uv, fake_sys_py, "uninstall", ["pip"], allow_protected_packages=True
+    )
+    assert cmd_prot[-1] == "pip" and "--system" in cmd_prot
 
     with pytest.raises(ValidationError):
         elevated.build_uv_package_command(fake_uv, fake_sys_py, "install", ["--index-url=http://bad"])
@@ -235,6 +259,111 @@ def test_elevated_build_command_and_injection_guards(tmp_path: Path) -> None:
 
     with pytest.raises(SelfIsolationError):
         elevated.build_uv_package_command(fake_uv, Path(sys.executable), "install", ["requests"])
+
+    if Path(sys.prefix).resolve() != Path(sys.base_prefix).resolve():
+        assert elevated.is_safe_system_python_target(Path(sys.executable)) is False
+        base_py = Path(sys.base_prefix) / ("python.exe" if sys.platform == "win32" else "bin/python3")
+        if base_py.exists():
+            assert elevated.is_safe_system_python_target(base_py) is True
+
+
+def test_elevated_scope_classification_batch_uninstall_and_redacted_report(tmp_path: Path) -> None:
+    # Windows scope classification
+    assert (
+        elevated.classify_site_packages_scope(
+            r"C:\Users\Lab\AppData\Roaming\Python\Python312\site-packages",
+            is_windows=True,
+            env={"APPDATA": r"C:\Users\Lab\AppData\Roaming"},
+        )
+        == "user_site"
+    )
+    assert (
+        elevated.classify_site_packages_scope(
+            r"C:\Python312\Lib\site-packages",
+            is_windows=True,
+            env={"APPDATA": r"C:\Users\Lab\AppData\Roaming"},
+        )
+        == "global"
+    )
+    # POSIX scope classification
+    assert (
+        elevated.classify_site_packages_scope(
+            tmp_path / ".local" / "lib" / "python3.12" / "site-packages",
+            is_windows=False,
+            home=tmp_path,
+        )
+        == "user_site"
+    )
+    assert (
+        elevated.classify_site_packages_scope(
+            "/usr/lib/python3/dist-packages",
+            is_windows=False,
+            home=tmp_path,
+        )
+        == "global"
+    )
+
+    # Batch uninstall: unprivileged user-site first, then ONE elevated call for all global pkgs.
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    fake_sys_py = tmp_path / "sys_py" / "bin" / "python3"
+    fake_sys_py.parent.mkdir(parents=True)
+    fake_sys_py.write_text("", encoding="utf-8")
+
+    user_cmds: list[list[str]] = []
+    elevated_calls: list[str] = []
+
+    def _fake_subproc(cmd, **_kw):
+        user_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="Successfully uninstalled black\n", stderr="")
+
+    def _fake_runner(script_path: Path, _plat: str) -> tuple[bool, int, str]:
+        elevated_calls.append(script_path.read_text(encoding="utf-8"))
+        (script_path.parent / "output.log").write_text("Uninstalled numpy, pandas\n", encoding="utf-8")
+        (script_path.parent / "exitcode.txt").write_text("0\n", encoding="utf-8")
+        return False, 0, ""
+
+    res = elevated.run_system_package_batch_uninstall(
+        fake_uv,
+        fake_sys_py,
+        global_packages=["numpy>=2.0", "pandas"],
+        user_site_packages=["black==24.10.0"],
+        runner_fn=_fake_runner,
+        subprocess_fn=_fake_subproc,
+    )
+    assert res.succeeded is True
+    assert len(user_cmds) == 1
+    assert user_cmds[0][:5] == [str(fake_sys_py.resolve()), "-m", "pip", "uninstall", "-y"]
+    assert user_cmds[0][-1] == "black"
+    assert len(elevated_calls) == 1, "global packages must run in ONE elevated call"
+    assert "--system" in elevated_calls[0]
+    assert "numpy" in elevated_calls[0] and "pandas" in elevated_calls[0]
+
+    # Diagnostic report redacts secrets and exposes command/rc/stdout/stderr.
+    secret = "ghp_0123456789abcdef0123456789abcdef"
+    fail_res = elevated.ElevatedResult(
+        succeeded=False,
+        cancelled=False,
+        returncode=2,
+        stdout=f"token={secret}",
+        stderr="error: Permission denied",
+        command=(str(fake_uv), "pip", "uninstall", "--system", "numpy"),
+        message="Permission denied",
+    )
+    report = elevated.format_diagnostic_report(fail_res)
+    assert secret not in report
+    assert "Exit Code: 2" in report
+    assert "--system" in report
+    assert "Permission denied" in report
+
+
+def test_installers_pin_managed_python_when_online() -> None:
+    cmd_text = (REPO_ROOT / "installers" / "install.cmd").read_text(encoding="ascii")
+    sh_text = (REPO_ROOT / "installers" / "install.sh").read_text(encoding="utf-8")
+    assert "--python-preference only-managed" in cmd_text
+    assert "!UV_PY_PREF!" in cmd_text
+    assert "--python-preference only-managed" in sh_text
+    assert '"${UV_PY_PREF[@]}"' in sh_text
 
 
 def test_elevated_pep668_gate_runner_and_temp_cleanup(tmp_path: Path) -> None:

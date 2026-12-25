@@ -144,6 +144,7 @@ class InstalledPackage:
     version: str
     role: PackageRole = "transitive"
     claimed_by: tuple[str, ...] = ()
+    scope: str = ""
 
 
 @dataclass(frozen=True)

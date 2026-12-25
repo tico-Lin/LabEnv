@@ -384,5 +384,18 @@
   "lang.switched": "介面語言已切換為 {language}。",
   "lang.save_failed": "儲存設定失敗：{error}",
   "cwd_policy.caller": "呼叫端目錄",
-  "cwd_policy.app_root": "程式資料夾"
+  "cwd_policy.app_root": "程式資料夾",
+  "envs.host_col.scope": "安裝位置",
+  "pkg.scope.global": "全域",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "全選第三方套件（保留 pip/setuptools/wheel）",
+  "elevated.clear_sel_btn": "清除選取",
+  "elevated.batch_remove_btn": "批次移除所選（{count}）",
+  "elevated.batch_summary": "共選取 {total} 個套件：全域 {global_count} 個（單次管理員授權）、User-site {user_count} 個（免提權）。",
+  "elevated.protected_warning": "警告：所選項目包含受保護核心套件（{packages}），移除後可能導致 pip 或後續安裝失敗。",
+  "elevated.protected_ack": "我已了解風險，並明確同意移除這些受保護核心套件。",
+  "elevated.batch_removed": "已成功移除 {count} 個套件。",
+  "elevated.error_dialog_title": "套件操作失敗",
+  "elevated.error_dialog_intro": "本次操作回傳非 0 退出碼，請檢視或複製下列脫敏診斷資訊：",
+  "elevated.copy_details_btn": "複製詳情"
 }

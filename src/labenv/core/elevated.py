@@ -1,12 +1,20 @@
-"""One-shot privilege elevation for single system Python package operations.
+"""One-shot privilege elevation and user-site routing for system Python package operations.
 
 Security & architectural invariants:
 - LabEnv itself ALWAYS runs as a normal unprivileged user.
 - Elevation spawns a single, short-lived child process (`runas` on Windows via
   ctypes ShellExecuteExW, `pkexec` on Linux, `osascript` on macOS) executing ONE
-  validated `uv pip install/uninstall` command, captures output/exit code into a
+  validated `uv pip ... --system` command, captures output/exit code into a
   temporary directory, and exits immediately — privileges are never retained.
-- Operating on LabEnv's own runtime environment is strictly blocked.
+- Operating on LabEnv's own runtime venv (`sys.prefix` / `sys.exec_prefix` or any
+  overlapping active `site-packages`) is strictly blocked, while separate system
+  Pythons (including `sys.base_prefix` when LabEnv runs in an isolated venv with
+  `include-system-site-packages = false`) remain manageable.
+- User-site packages (`%APPDATA%\\Python\\...` / `~/.local/lib/...`) are removed
+  unprivileged via `<sys_python> -m pip uninstall -y` (no UAC needed, and
+  `uv pip uninstall --system` does not remove user-site packages).
+- Core packaging tools (`pip`, `setuptools`, `wheel`) are protected against
+  accidental uninstall unless the caller passes `allow_protected_packages=True`.
 - Linux PEP 668 `EXTERNALLY-MANAGED` environments are detected and blocked unless
   the caller explicitly passes `allow_break_system_packages=True` after user warning.
 """
@@ -18,25 +26,29 @@ import os
 import re
 import shlex
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Literal, Sequence
+from typing import Callable, Literal, Mapping, Sequence
 
-from labenv.core.errors import ValidationError
-from labenv.core.paths import assert_isolated_from_self_runtime, canonicalize_path, is_windows_platform
+from labenv.core.errors import SelfIsolationError, ValidationError
+from labenv.core.paths import _paths_overlap, canonicalize_path, is_windows_platform
 from labenv.core.updater import redact_secrets
 from labenv.core.validators import parse_requirement_spec
 
 ElevatedAction = Literal["install", "upgrade", "uninstall"]
+PackageScope = Literal["global", "user_site"]
 _VALID_ACTIONS: frozenset[str] = frozenset({"install", "upgrade", "uninstall"})
 _SHELL_META_RE = re.compile(r"[;&|`$\r\n\x00]")
 _ERROR_CANCELLED_WIN = 1223
 _SEE_MASK_NOCLOSEPROCESS = 0x00000040
 _SW_HIDE = 0
 _INFINITE = 0xFFFFFFFF
+
+PROTECTED_CORE_PACKAGES: frozenset[str] = frozenset({"pip", "setuptools", "wheel"})
 
 
 @dataclass(frozen=True)
@@ -48,6 +60,144 @@ class ElevatedResult:
     stderr: str
     command: tuple[str, ...]
     message: str
+
+
+def is_protected_core_package(spec: str) -> bool:
+    """Return True if *spec* names a protected core packaging tool (pip/setuptools/wheel)."""
+    try:
+        norm, _ = parse_requirement_spec(spec)
+    except Exception:
+        return spec.strip().lower().replace("_", "-") in PROTECTED_CORE_PACKAGES
+    return norm in PROTECTED_CORE_PACKAGES
+
+
+def _self_venv_boundaries() -> tuple[list[Path], list[Path]]:
+    """Return LabEnv's own runtime venv prefixes and active site-packages (excludes base_prefix)."""
+    prefixes: list[Path] = []
+    for raw in (sys.prefix, sys.exec_prefix):
+        if raw:
+            p = canonicalize_path(raw)
+            if p not in prefixes:
+                prefixes.append(p)
+    sp_dirs: list[Path] = []
+    try:
+        for raw_sp in site.getsitepackages():
+            p = canonicalize_path(raw_sp)
+            if p not in sp_dirs:
+                sp_dirs.append(p)
+    except Exception:
+        pass
+    # Only treat user-site as self-owned if LabEnv is not running in an isolated venv.
+    in_venv = canonicalize_path(sys.prefix) != canonicalize_path(sys.base_prefix)
+    if not in_venv:
+        try:
+            user_sp = site.getusersitepackages()
+            if user_sp:
+                p = canonicalize_path(user_sp)
+                if p not in sp_dirs:
+                    sp_dirs.append(p)
+        except Exception:
+            pass
+    return prefixes, sp_dirs
+
+
+def assert_safe_system_python_target(python_path: Path | str) -> Path:
+    """Ensure *python_path* is NOT LabEnv's own runtime venv or sharing its site-packages.
+
+    Unlike `assert_isolated_from_self_runtime` (for managed venvs), this intentionally
+    allows managing a separate system Python at `sys.base_prefix` when LabEnv runs
+    inside an isolated venv (`include-system-site-packages = false`).
+    """
+    raw_py = Path(python_path).expanduser()
+    py = canonicalize_path(raw_py.parent) / raw_py.name
+    target_root = canonicalize_path(py.parent.parent if py.parent.name in {"bin", "Scripts"} else py.parent)
+    prefixes, self_sp = _self_venv_boundaries()
+
+    in_venv = canonicalize_path(sys.prefix) != canonicalize_path(sys.base_prefix)
+    for forbidden in prefixes:
+        # When LabEnv runs inside a venv located inside a prefix, block exact/child overlap with sys.prefix.
+        if _paths_overlap(target_root, forbidden):
+            # If LabEnv's venv sits nested *inside* a larger base install (unlikely), allow base only
+            # when target_root is strictly a parent of sys.prefix and has no pyvenv.cfg.
+            if (
+                in_venv
+                and target_root != forbidden
+                and target_root in forbidden.parents
+                and not (target_root / "pyvenv.cfg").is_file()
+            ):
+                continue
+            raise SelfIsolationError(
+                f"Cannot modify LabEnv's own runtime environment '{forbidden}' (target: '{target_root}')."
+            )
+
+    # Check if the candidate shares any active site-packages with LabEnv.
+    cand_sps: list[Path] = [target_root / "Lib" / "site-packages"]
+    for lib_name in ("lib", "lib64"):
+        lib_dir = target_root / lib_name
+        if lib_dir.is_dir():
+            try:
+                for sub in lib_dir.iterdir():
+                    if sub.is_dir() and sub.name.lower().startswith("python"):
+                        cand_sps.append(sub / "site-packages")
+                        cand_sps.append(sub / "dist-packages")
+            except OSError:
+                continue
+    for cand_sp in cand_sps:
+        if not cand_sp.exists():
+            continue
+        for own_sp in self_sp:
+            if _paths_overlap(cand_sp, own_sp):
+                raise SelfIsolationError(
+                    f"Target Python '{target_root}' shares site-packages '{cand_sp}' "
+                    f"with LabEnv's runtime '{own_sp}'."
+                )
+    return py
+
+
+def is_safe_system_python_target(python_path: Path | str) -> bool:
+    """Boolean wrapper around `assert_safe_system_python_target`."""
+    try:
+        assert_safe_system_python_target(python_path)
+        return True
+    except SelfIsolationError:
+        return False
+
+
+def classify_site_packages_scope(
+    sp_path: Path | str,
+    *,
+    is_windows: bool | None = None,
+    home: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> PackageScope:
+    """Classify a site-packages path as either `'user_site'` or `'global'`."""
+    win = is_windows_platform(is_windows)
+    env_map = env if env is not None else os.environ
+    home_dir = home if home is not None else Path.home()
+    norm_str = str(sp_path).replace("/", "\\").lower() if win else str(canonicalize_path(sp_path))
+
+    if win:
+        roaming = env_map.get("APPDATA")
+        if roaming:
+            user_root = (roaming.rstrip("\\/") + "\\python").lower()
+            if norm_str == user_root or norm_str.startswith(user_root + "\\"):
+                return "user_site"
+        if "\\appdata\\roaming\\python\\" in norm_str or norm_str.endswith("\\appdata\\roaming\\python"):
+            return "user_site"
+        return "global"
+
+    local_lib = str(canonicalize_path(home_dir / ".local" / "lib"))
+    if norm_str == local_lib or norm_str.startswith(local_lib + os.sep):
+        return "user_site"
+    try:
+        user_sp = site.getusersitepackages()
+        if user_sp:
+            user_sp_str = str(canonicalize_path(user_sp))
+            if norm_str == user_sp_str or norm_str.startswith(user_sp_str + os.sep):
+                return "user_site"
+    except Exception:
+        pass
+    return "global"
 
 
 def detect_externally_managed(
@@ -87,7 +237,8 @@ def detect_externally_managed(
     return None
 
 
-def _validate_package_spec(raw: str) -> str:
+def _validate_package_spec(raw: str) -> tuple[str, str]:
+    """Validate a single package spec and return `(canonical_name, normalized_spec)`."""
     if not isinstance(raw, str):
         raise ValidationError("Package specification must be a string.")
     cleaned = raw.strip()
@@ -97,8 +248,32 @@ def _validate_package_spec(raw: str) -> str:
         raise ValidationError(f"Options/flags are not allowed in package list: '{cleaned}'.")
     if _SHELL_META_RE.search(cleaned):
         raise ValidationError(f"Disallowed shell metacharacter in package spec: '{cleaned}'.")
-    _, normalized = parse_requirement_spec(cleaned)
-    return normalized
+    return parse_requirement_spec(cleaned)
+
+
+def _prepare_uninstall_names(
+    packages: Sequence[str],
+    *,
+    allow_protected_packages: bool,
+) -> list[str]:
+    if not packages:
+        raise ValidationError("At least one package must be specified.")
+    names: list[str] = []
+    seen: set[str] = set()
+    blocked: list[str] = []
+    for raw in packages:
+        norm, _ = _validate_package_spec(raw)
+        if norm in PROTECTED_CORE_PACKAGES and not allow_protected_packages:
+            blocked.append(norm)
+        if norm not in seen:
+            seen.add(norm)
+            names.append(norm)
+    if blocked:
+        raise ValidationError(
+            "Protected core package(s) cannot be uninstalled without explicit override: "
+            + ", ".join(sorted(set(blocked)))
+        )
+    return names
 
 
 def build_uv_package_command(
@@ -108,38 +283,83 @@ def build_uv_package_command(
     packages: Sequence[str],
     *,
     allow_break_system_packages: bool = False,
+    allow_protected_packages: bool = False,
     offline: bool = False,
 ) -> list[str]:
-    """Validate and construct a single `uv pip` command for one-shot elevated execution."""
+    """Validate and construct a single `uv pip` command for one-shot elevated execution.
+
+    For non-venv system Pythons (no `pyvenv.cfg`), always passes `--system`.
+    For `uninstall`, strips PEP 508 version operators down to canonical package names
+    and blocks protected core packages unless `allow_protected_packages=True`.
+    """
     if action not in _VALID_ACTIONS:
         raise ValidationError(f"Unsupported elevated action: '{action}'.")
     if not packages:
         raise ValidationError("At least one package must be specified.")
 
-    py = canonicalize_path(python_path)
-    # Never allow elevated mutation targeting LabEnv's own runtime or base prefix.
+    py = assert_safe_system_python_target(python_path)
     target_root = py.parent.parent if py.parent.name in {"bin", "Scripts"} else py.parent
-    assert_isolated_from_self_runtime(target_root)
+    is_system_target = not (target_root / "pyvenv.cfg").is_file()
 
-    validated_pkgs = [_validate_package_spec(p) for p in packages]
     uv_str = str(canonicalize_path(uv_binary))
     cmd: list[str] = [uv_str]
     if offline:
         cmd.append("--offline")
+
     if action == "uninstall":
-        cmd.extend(["pip", "uninstall", "--python", str(py)])
+        names = _prepare_uninstall_names(packages, allow_protected_packages=allow_protected_packages)
+        cmd.extend(["pip", "uninstall"])
+        if is_system_target:
+            cmd.append("--system")
+        cmd.extend(["--python", str(py)])
         if allow_break_system_packages:
             cmd.append("--break-system-packages")
-        cmd.extend(validated_pkgs)
+        cmd.extend(names)
         return cmd
 
-    cmd.extend(["pip", "install", "--python", str(py)])
+    validated_specs = [_validate_package_spec(p)[1] for p in packages]
+    cmd.extend(["pip", "install"])
+    if is_system_target:
+        cmd.append("--system")
+    cmd.extend(["--python", str(py)])
     if action == "upgrade":
         cmd.append("--upgrade")
     if allow_break_system_packages:
         cmd.append("--break-system-packages")
-    cmd.extend(validated_pkgs)
+    cmd.extend(validated_specs)
     return cmd
+
+
+def build_user_site_uninstall_command(
+    python_path: Path | str,
+    packages: Sequence[str],
+    *,
+    allow_break_system_packages: bool = False,
+    allow_protected_packages: bool = False,
+) -> list[str]:
+    """Construct an unprivileged `<sys_python> -m pip uninstall -y ...` command for user-site."""
+    py = assert_safe_system_python_target(python_path)
+    names = _prepare_uninstall_names(packages, allow_protected_packages=allow_protected_packages)
+    cmd = [str(py), "-m", "pip", "uninstall", "-y"]
+    if allow_break_system_packages:
+        cmd.append("--break-system-packages")
+    cmd.extend(names)
+    return cmd
+
+
+def format_diagnostic_report(result: ElevatedResult) -> str:
+    """Format a redacted, copyable diagnostic report for elevated/user-site failures."""
+    cmd_str = " ".join(result.command) if result.command else "(none)"
+    lines = [
+        f"Command: {redact_secrets(cmd_str)}",
+        f"Exit Code: {result.returncode}",
+        f"Message: {redact_secrets(result.message)}",
+    ]
+    if result.stdout.strip():
+        lines.extend(["", "--- STDOUT ---", redact_secrets(result.stdout.strip())])
+    if result.stderr.strip():
+        lines.extend(["", "--- STDERR ---", redact_secrets(result.stderr.strip())])
+    return "\n".join(lines)
 
 
 def _write_windows_script(script_path: Path, cmd: Sequence[str], out_log: Path, code_file: Path) -> None:
@@ -274,6 +494,52 @@ def _run_elevated_macos(script_path: Path) -> tuple[bool, int, str]:
     return False, proc.returncode, proc.stderr or ""
 
 
+def run_user_site_uninstall(
+    python_path: Path | str,
+    packages: Sequence[str],
+    *,
+    allow_break_system_packages: bool = False,
+    allow_protected_packages: bool = False,
+    subprocess_fn=subprocess.run,
+) -> ElevatedResult:
+    """Remove user-site packages without UAC/elevation via `<sys_python> -m pip uninstall -y`."""
+    cmd = build_user_site_uninstall_command(
+        python_path,
+        packages,
+        allow_break_system_packages=allow_break_system_packages,
+        allow_protected_packages=allow_protected_packages,
+    )
+    proc = subprocess_fn(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    safe_out = redact_secrets(proc.stdout or "")
+    safe_err = redact_secrets(proc.stderr or "")
+    if proc.returncode == 0:
+        return ElevatedResult(
+            succeeded=True,
+            cancelled=False,
+            returncode=0,
+            stdout=safe_out,
+            stderr=safe_err,
+            command=tuple(cmd),
+            message="User-site package uninstall completed.",
+        )
+    return ElevatedResult(
+        succeeded=False,
+        cancelled=False,
+        returncode=int(proc.returncode),
+        stdout=safe_out,
+        stderr=safe_err,
+        command=tuple(cmd),
+        message=safe_err.strip() or safe_out.strip() or f"Command exited with code {proc.returncode}.",
+    )
+
+
 def run_elevated_package_action(
     uv_binary: Path | str,
     python_path: Path | str,
@@ -282,6 +548,7 @@ def run_elevated_package_action(
     *,
     site_packages: Sequence[Path | str] = (),
     allow_break_system_packages: bool = False,
+    allow_protected_packages: bool = False,
     offline: bool = False,
     platform_name: str | None = None,
     runner_fn: Callable[[Path, str], tuple[bool, int, str]] | None = None,
@@ -295,6 +562,7 @@ def run_elevated_package_action(
         action,
         packages,
         allow_break_system_packages=allow_break_system_packages,
+        allow_protected_packages=allow_protected_packages,
         offline=offline,
     )
 
@@ -366,3 +634,66 @@ def run_elevated_package_action(
         )
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def run_system_package_batch_uninstall(
+    uv_binary: Path | str,
+    python_path: Path | str,
+    *,
+    global_packages: Sequence[str] = (),
+    user_site_packages: Sequence[str] = (),
+    site_packages: Sequence[Path | str] = (),
+    allow_break_system_packages: bool = False,
+    allow_protected_packages: bool = False,
+    offline: bool = False,
+    platform_name: str | None = None,
+    runner_fn: Callable[[Path, str], tuple[bool, int, str]] | None = None,
+    subprocess_fn=subprocess.run,
+) -> ElevatedResult:
+    """Remove user-site packages unprivileged first, then global packages in ONE elevated call."""
+    if not global_packages and not user_site_packages:
+        raise ValidationError("At least one package must be specified.")
+
+    results: list[ElevatedResult] = []
+    if user_site_packages:
+        u_res = run_user_site_uninstall(
+            python_path,
+            user_site_packages,
+            allow_break_system_packages=allow_break_system_packages,
+            allow_protected_packages=allow_protected_packages,
+            subprocess_fn=subprocess_fn,
+        )
+        results.append(u_res)
+        if not u_res.succeeded:
+            return u_res
+
+    if global_packages:
+        g_res = run_elevated_package_action(
+            uv_binary,
+            python_path,
+            "uninstall",
+            global_packages,
+            site_packages=site_packages,
+            allow_break_system_packages=allow_break_system_packages,
+            allow_protected_packages=allow_protected_packages,
+            offline=offline,
+            platform_name=platform_name,
+            runner_fn=runner_fn,
+        )
+        results.append(g_res)
+        if len(results) == 1:
+            return g_res
+        combined_cmd = (*results[0].command, "&&", *results[1].command)
+        combined_out = "\n".join(p for p in (r.stdout.strip() for r in results) if p)
+        combined_err = "\n".join(p for p in (r.stderr.strip() for r in results) if p)
+        return ElevatedResult(
+            succeeded=g_res.succeeded,
+            cancelled=g_res.cancelled,
+            returncode=g_res.returncode,
+            stdout=combined_out,
+            stderr=combined_err,
+            command=combined_cmd,
+            message=g_res.message if not g_res.succeeded else "Batch package uninstall completed.",
+        )
+
+    return results[0]

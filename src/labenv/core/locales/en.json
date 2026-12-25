@@ -384,5 +384,18 @@
   "lang.switched": "Language switched to {language}.",
   "lang.save_failed": "Failed to save settings: {error}",
   "cwd_policy.caller": "Caller directory",
-  "cwd_policy.app_root": "App folder"
+  "cwd_policy.app_root": "App folder",
+  "envs.host_col.scope": "Location",
+  "pkg.scope.global": "Global",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "Select all 3rd-party (keep pip/setuptools/wheel)",
+  "elevated.clear_sel_btn": "Clear selection",
+  "elevated.batch_remove_btn": "Remove selected ({count})",
+  "elevated.batch_summary": "Selected {total} package(s): {global_count} Global (1 admin prompt), {user_count} User-site (no admin).",
+  "elevated.protected_warning": "WARNING: Core packaging tool(s) selected ({packages}). Removing them may break pip or future installs.",
+  "elevated.protected_ack": "I understand the risk and explicitly allow removing these protected core packages.",
+  "elevated.batch_removed": "Removed {count} package(s) successfully.",
+  "elevated.error_dialog_title": "Package Operation Failed",
+  "elevated.error_dialog_intro": "The operation exited with an error. Review or copy the redacted command and output below:",
+  "elevated.copy_details_btn": "Copy Details"
 }

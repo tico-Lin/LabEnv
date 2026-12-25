@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from labenv.core.elevated import run_elevated_package_action
+from labenv.core.elevated import (
+    is_protected_core_package,
+    run_elevated_package_action,
+    run_system_package_batch_uninstall,
+)
 from labenv.core.errors import DependencyConflictError, VersionDriftConfirmationRequired
 from labenv.core.models import (
     AppRequirementStatus,
@@ -37,7 +41,10 @@ from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 from labenv.ui.viewmodels.envs_vm import EnvsViewModel
 from labenv.ui.views.dialogs.conflict_dialog import ConflictDialog, VersionDriftDialog
-from labenv.ui.views.dialogs.elevated_pkg_dialog import ElevatedPackageDialog
+from labenv.ui.views.dialogs.elevated_pkg_dialog import (
+    ElevatedErrorDialog,
+    ElevatedPackageDialog,
+)
 from labenv.ui.views.dialogs.merge_envs_dialog import MergeEnvsDialog
 from labenv.ui.views.dialogs.scan_dialog import ScanDialog
 
@@ -223,10 +230,29 @@ class EnvsView(QWidget):
         host_bar.addWidget(self.host_elevated_btn)
         th_lay.addLayout(host_bar)
 
-        self.host_pkg_table = QTableWidget(0, 2)
+        host_batch_bar = QHBoxLayout()
+        self.host_select_third_party_btn = QPushButton()
+        self.host_select_third_party_btn.clicked.connect(self.select_host_third_party_packages)
+        host_batch_bar.addWidget(self.host_select_third_party_btn)
+
+        self.host_clear_sel_btn = QPushButton()
+        self.host_clear_sel_btn.clicked.connect(self.clear_host_package_selection)
+        host_batch_bar.addWidget(self.host_clear_sel_btn)
+
+        host_batch_bar.addStretch(1)
+
+        self.host_batch_remove_btn = QPushButton()
+        self.host_batch_remove_btn.setEnabled(False)
+        self.host_batch_remove_btn.clicked.connect(self.open_host_batch_remove_dialog)
+        host_batch_bar.addWidget(self.host_batch_remove_btn)
+        th_lay.addLayout(host_batch_bar)
+
+        self.host_pkg_table = QTableWidget(0, 3)
         self.host_pkg_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.host_pkg_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.host_pkg_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.host_pkg_table.setAlternatingRowColors(True)
+        self.host_pkg_table.itemChanged.connect(lambda _item: self._update_host_batch_state())
         th_lay.addWidget(self.host_pkg_table)
         self.tabs.addTab(tab_host, "")
 
@@ -264,6 +290,8 @@ class EnvsView(QWidget):
         self.scan_btn.setIconSize(sz)
         self.host_elevated_btn.setIcon(make_svg_icon("shield", tokens.warning))
         self.host_elevated_btn.setIconSize(sz)
+        self.host_batch_remove_btn.setIcon(make_svg_icon("shield", tokens.danger))
+        self.host_batch_remove_btn.setIconSize(sz)
         if self._scan_dialog is not None:
             self._scan_dialog.apply_theme(tokens)
 
@@ -282,6 +310,8 @@ class EnvsView(QWidget):
         self.refresh_btn.setText(self._t("common.refresh"))
         self.scan_btn.setText(self._t("envs.scan_btn"))
         self.host_elevated_btn.setText(self._t("elevated.btn"))
+        self.host_select_third_party_btn.setText(self._t("elevated.select_3p_btn"))
+        self.host_clear_sel_btn.setText(self._t("elevated.clear_sel_btn"))
         if self._scan_dialog is not None:
             self._scan_dialog.retranslate_ui()
         self.envs_table.setHorizontalHeaderLabels(
@@ -320,12 +350,15 @@ class EnvsView(QWidget):
             [
                 self._t("envs.host_col.name"),
                 self._t("envs.host_col.version"),
+                self._t("envs.host_col.scope"),
             ]
         )
         self._render_envs()
         self._render_env_packages()
         self._render_app_claims()
         self._render_host_combo()
+        self._retranslate_host_scope_cells()
+        self._update_host_batch_state()
 
     def refresh_app_selector(self) -> None:
         prev = self.claim_app_combo.currentData()
@@ -427,12 +460,127 @@ class EnvsView(QWidget):
         if 0 <= idx < len(self._host_pythons):
             self.vm.load_host_packages(self._host_pythons[idx])
 
+    def _scope_label(self, scope: str) -> str:
+        return self._t("pkg.scope.user_site" if scope == "user_site" else "pkg.scope.global")
+
+    def _retranslate_host_scope_cells(self) -> None:
+        self.host_pkg_table.blockSignals(True)
+        for row in range(self.host_pkg_table.rowCount()):
+            name_item = self.host_pkg_table.item(row, 0)
+            if name_item is None:
+                continue
+            scope = str(name_item.data(Qt.ItemDataRole.UserRole) or "global")
+            self.host_pkg_table.setItem(row, 2, QTableWidgetItem(self._scope_label(scope)))
+        self.host_pkg_table.blockSignals(False)
+
+    def _checked_host_packages(self) -> list[tuple[str, str]]:
+        checked: list[tuple[str, str]] = []
+        for row in range(self.host_pkg_table.rowCount()):
+            item = self.host_pkg_table.item(row, 0)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                scope = str(item.data(Qt.ItemDataRole.UserRole) or "global")
+                checked.append((item.text(), scope))
+        return checked
+
+    def _update_host_batch_state(self) -> None:
+        count = len(self._checked_host_packages())
+        self.host_batch_remove_btn.setText(self._t("elevated.batch_remove_btn", count=count))
+        has_host = 0 <= self.host_combo.currentIndex() < len(self._host_pythons)
+        self.host_batch_remove_btn.setEnabled(has_host and count > 0)
+
+    def select_host_third_party_packages(self) -> None:
+        self.host_pkg_table.blockSignals(True)
+        for row in range(self.host_pkg_table.rowCount()):
+            item = self.host_pkg_table.item(row, 0)
+            if item is None:
+                continue
+            state = (
+                Qt.CheckState.Unchecked
+                if is_protected_core_package(item.text())
+                else Qt.CheckState.Checked
+            )
+            item.setCheckState(state)
+        self.host_pkg_table.blockSignals(False)
+        self._update_host_batch_state()
+
+    def clear_host_package_selection(self) -> None:
+        self.host_pkg_table.blockSignals(True)
+        for row in range(self.host_pkg_table.rowCount()):
+            item = self.host_pkg_table.item(row, 0)
+            if item is not None:
+                item.setCheckState(Qt.CheckState.Unchecked)
+        self.host_pkg_table.blockSignals(False)
+        self._update_host_batch_state()
+
     def _on_host_packages_loaded(self, _path: str, pkgs: list[InstalledPackage]) -> None:
         self._host_pkgs = pkgs
+        self.host_pkg_table.blockSignals(True)
         self.host_pkg_table.setRowCount(len(pkgs))
         for row, pkg in enumerate(pkgs):
-            self.host_pkg_table.setItem(row, 0, QTableWidgetItem(pkg.name))
+            scope = pkg.scope or "global"
+            name_item = QTableWidgetItem(pkg.name)
+            name_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            name_item.setCheckState(Qt.CheckState.Unchecked)
+            name_item.setData(Qt.ItemDataRole.UserRole, scope)
+            self.host_pkg_table.setItem(row, 0, name_item)
             self.host_pkg_table.setItem(row, 1, QTableWidgetItem(pkg.version))
+            self.host_pkg_table.setItem(row, 2, QTableWidgetItem(self._scope_label(scope)))
+        self.host_pkg_table.blockSignals(False)
+        self._update_host_batch_state()
+
+    def open_host_batch_remove_dialog(self) -> None:
+        idx = self.host_combo.currentIndex()
+        if not (0 <= idx < len(self._host_pythons)):
+            return
+        checked = self._checked_host_packages()
+        if not checked:
+            return
+        info = self._host_pythons[idx]
+        dlg = ElevatedPackageDialog(
+            info.path,
+            self._tokens,
+            initial_action="uninstall",
+            batch_packages=checked,
+            i18n=self._i18n,
+            parent=self,
+        )
+        if dlg.exec() != ElevatedPackageDialog.DialogCode.Accepted:
+            return
+        req = dlg.build_request()
+
+        def _work(_ctx):
+            return run_system_package_batch_uninstall(
+                self.vm.broker.uv.uv_binary,
+                req.python_path,
+                global_packages=req.global_packages,
+                user_site_packages=req.user_site_packages,
+                allow_break_system_packages=req.allow_break_system_packages,
+                allow_protected_packages=req.allow_protected_packages,
+                offline=bool(self.vm.broker.settings.offline_mode),
+            )
+
+        def _ok(res) -> None:
+            if res.cancelled:
+                self.vm.status_message.emit(self._t("elevated.cancelled"))
+            elif res.succeeded:
+                self.vm.status_message.emit(
+                    self._t("elevated.batch_removed", count=len(req.packages))
+                )
+                self.vm.load_host_packages(info)
+            else:
+                self.vm.error_occurred.emit(self._t("elevated.failed", message=res.message))
+                ElevatedErrorDialog(res, self._tokens, i18n=self._i18n, parent=self).exec()
+
+        self.vm.tasks.submit(
+            self._t("elevated.title"),
+            _work,
+            on_success=_ok,
+            on_error=lambda e: self.vm.error_occurred.emit(str(e)),
+        )
 
     def open_host_elevated_dialog(self) -> None:
         idx = self.host_combo.currentIndex()
@@ -463,6 +611,7 @@ class EnvsView(QWidget):
                 req.action,
                 req.packages,
                 allow_break_system_packages=req.allow_break_system_packages,
+                allow_protected_packages=req.allow_protected_packages,
                 offline=bool(self.vm.broker.settings.offline_mode),
             )
 
@@ -480,6 +629,7 @@ class EnvsView(QWidget):
                 self.vm.load_host_packages(info)
             else:
                 self.vm.error_occurred.emit(self._t("elevated.failed", message=res.message))
+                ElevatedErrorDialog(res, self._tokens, i18n=self._i18n, parent=self).exec()
 
         self.vm.tasks.submit(
             self._t("elevated.title"),

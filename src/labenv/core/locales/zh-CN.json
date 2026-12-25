@@ -384,5 +384,18 @@
   "lang.switched": "界面语言已切换为 {language}。",
   "lang.save_failed": "保存设置失败：{error}",
   "cwd_policy.caller": "调用端目录",
-  "cwd_policy.app_root": "程序文件夹"
+  "cwd_policy.app_root": "程序文件夹",
+  "envs.host_col.scope": "安装位置",
+  "pkg.scope.global": "全局",
+  "pkg.scope.user_site": "User-site",
+  "elevated.select_3p_btn": "全选第三方套件（保留 pip/setuptools/wheel）",
+  "elevated.clear_sel_btn": "清除选择",
+  "elevated.batch_remove_btn": "批量移除所选（{count}）",
+  "elevated.batch_summary": "共选择 {total} 个套件：全局 {global_count} 个（单次管理员授权）、User-site {user_count} 个（免提权）。",
+  "elevated.protected_warning": "警告：所选项目包含受保护核心套件（{packages}），移除后可能导致 pip 或后续安装失败。",
+  "elevated.protected_ack": "我已了解风险，并明确同意移除这些受保护核心套件。",
+  "elevated.batch_removed": "已成功移除 {count} 个套件。",
+  "elevated.error_dialog_title": "套件操作失败",
+  "elevated.error_dialog_intro": "本次操作返回非 0 退出码，请查看或复制以下脱敏诊断信息：",
+  "elevated.copy_details_btn": "复制详情"
 }

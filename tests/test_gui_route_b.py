@@ -278,3 +278,133 @@ def test_scan_dialog_elevated_button_only_for_healthy_isolated_system_python(qtb
         dlg.table.selectRow(row)
         assert dlg.elevated_pkg_btn.isEnabled() is should_enable
     dlg.close()
+
+
+def test_elevated_dialog_batch_mode_protected_gate_and_error_dialog(qtbot, tmp_path: Path) -> None:
+    from labenv.core.elevated import ElevatedResult
+    from labenv.ui.views.dialogs.elevated_pkg_dialog import ElevatedErrorDialog
+
+    fake_py = tmp_path / "sys_py" / "bin" / "python3"
+    fake_py.parent.mkdir(parents=True)
+    fake_py.write_text("", encoding="utf-8")
+
+    # Batch mode splits global vs user-site and locks action to uninstall.
+    dlg_batch = ElevatedPackageDialog(
+        fake_py,
+        LIGHT_TOKENS,
+        initial_action="uninstall",
+        batch_packages=[("numpy", "global"), ("black", "user_site")],
+    )
+    qtbot.addWidget(dlg_batch)
+    assert not dlg_batch.action_combo.isEnabled()
+    assert dlg_batch.action_combo.currentData() == "uninstall"
+    assert dlg_batch.ok_btn.isEnabled()
+    assert not dlg_batch.protected_banner.isVisible()
+    req = dlg_batch.build_request()
+    assert req.global_packages == ("numpy",)
+    assert req.user_site_packages == ("black",)
+    assert req.allow_protected_packages is False
+
+    # Protected core package (pip/setuptools/wheel) gates OK button until explicitly acknowledged.
+    dlg_prot = ElevatedPackageDialog(
+        fake_py,
+        LIGHT_TOKENS,
+        initial_action="uninstall",
+        batch_packages=[("pip", "global"), ("numpy", "global")],
+    )
+    qtbot.addWidget(dlg_prot)
+    assert not dlg_prot.protected_banner.isHidden()
+    assert not dlg_prot.ok_btn.isEnabled()
+    dlg_prot.protected_check.setChecked(True)
+    assert dlg_prot.ok_btn.isEnabled()
+    assert dlg_prot.build_request().allow_protected_packages is True
+
+    # Error dialog displays redacted diagnostic details.
+    secret = "ghp_0123456789abcdef0123456789abcdef"
+    res = ElevatedResult(
+        succeeded=False,
+        cancelled=False,
+        returncode=1,
+        stdout=f"token={secret}",
+        stderr="error: No solution found",
+        command=("uv", "pip", "uninstall", "--system", "numpy"),
+        message="No solution found",
+    )
+    err_dlg = ElevatedErrorDialog(res, LIGHT_TOKENS)
+    qtbot.addWidget(err_dlg)
+    txt = err_dlg.details_view.toPlainText()
+    assert "--system" in txt
+    assert "Exit Code: 1" in txt
+    assert "No solution found" in txt
+    assert secret not in txt
+
+
+def test_envs_view_and_scan_dialog_batch_checkbox_selection_and_i18n(qtbot, tmp_path: Path) -> None:
+    from labenv.core.models import HostPythonInfo, InstalledPackage
+
+    win, _broker = _window(qtbot, tmp_path)
+    host = HostPythonInfo(
+        key="fixed:3.12",
+        version="3.12.8",
+        path=tmp_path / "sys_py" / "python",
+        implementation="cpython",
+        is_managed_by_uv=False,
+    )
+    win.envs_view._on_host_pythons_loaded([host])
+    win.envs_view._on_host_packages_loaded(
+        str(host.path),
+        [
+            InstalledPackage(name="pip", normalized_name="pip", version="24.2", role="orphan", claimed_by=(), scope="global"),
+            InstalledPackage(name="setuptools", normalized_name="setuptools", version="75.0", role="orphan", claimed_by=(), scope="global"),
+            InstalledPackage(name="wheel", normalized_name="wheel", version="0.44", role="orphan", claimed_by=(), scope="global"),
+            InstalledPackage(name="numpy", normalized_name="numpy", version="2.1.0", role="orphan", claimed_by=(), scope="global"),
+            InstalledPackage(name="black", normalized_name="black", version="24.10.0", role="orphan", claimed_by=(), scope="user_site"),
+        ],
+    )
+    assert win.envs_view.host_pkg_table.columnCount() == 3
+    assert not win.envs_view.host_batch_remove_btn.isEnabled()
+
+    # Select all 3rd-party skips pip / setuptools / wheel.
+    win.envs_view.select_host_third_party_packages()
+    assert win.envs_view._checked_host_packages() == [
+        ("numpy", "global"),
+        ("black", "user_site"),
+    ]
+    assert win.envs_view.host_batch_remove_btn.isEnabled()
+    assert "(2)" in win.envs_view.host_batch_remove_btn.text()
+
+    # Clear selection resets count to 0 and disables button.
+    win.envs_view.clear_host_package_selection()
+    assert win.envs_view._checked_host_packages() == []
+    assert not win.envs_view.host_batch_remove_btn.isEnabled()
+
+    # ScanDialog batch selection for system_python + 7-locale retranslation.
+    dlg = win.envs_view.open_scan_dialog()
+    dlg._results = [
+        scanner.ScannedEnv(
+            path=str(tmp_path / "ok-sys"), python_version="3.12.8", disk_bytes=0,
+            broken=False, isolated_from_manager=True, kind="system_python",
+            source="fixed_path", executable=str(tmp_path / "ok-sys" / "python"),
+        ),
+    ]
+    dlg._render()
+    dlg.table.selectRow(0)
+    assert not dlg.pkg_batch_widget.isHidden()
+    assert not dlg.pkg_table.isHidden()
+    dlg._populate_pkg_table(
+        [
+            {"name": "pip", "version": "24.2", "scope": "global"},
+            {"name": "scipy", "version": "1.14.1", "scope": "global"},
+            {"name": "pytest", "version": "8.3.0", "scope": "user_site"},
+        ]
+    )
+    dlg.select_third_party_packages()
+    assert dlg._checked_packages() == [("scipy", "global"), ("pytest", "user_site")]
+    for code in SUPPORTED_LOCALES:
+        win.lang_combo.setCurrentIndex(win.lang_combo.findData(code))
+        c = load_locale_catalog(code)
+        assert win.envs_view.host_select_third_party_btn.text() == c["elevated.select_3p_btn"]
+        assert dlg.select_third_party_btn.text() == c["elevated.select_3p_btn"]
+        assert dlg.pkg_table.horizontalHeaderItem(2).text() == c["envs.host_col.scope"]
+    dlg.close()
+

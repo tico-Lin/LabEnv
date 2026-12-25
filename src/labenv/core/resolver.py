@@ -65,25 +65,36 @@ class PackageResolver:
         return results
 
     def inspect_host_packages(self, host_python: HostPythonInfo) -> list[InstalledPackage]:
-        """Read-only inventory of packages installed in a host/global Python interpreter."""
-        try:
-            return self.uv.list_packages(host_python.path)
-        except Exception:
-            py_root = (
-                host_python.path.parent.parent
-                if host_python.path.parent.name in ("bin", "Scripts")
-                else host_python.path.parent
-            )
-            scanned = scanner.ScannedEnv(
-                path=str(py_root),
-                python_version=host_python.version,
-                disk_bytes=0,
-                broken=False,
-                kind="system_python",
-                executable=str(host_python.path),
-            )
+        """Read-only inventory of global and matching user-site packages for a host Python."""
+        py_root = (
+            host_python.path.parent.parent
+            if host_python.path.parent.name in ("bin", "Scripts")
+            else host_python.path.parent
+        )
+        sp_dirs = scanner.discover_site_packages(
+            py_root,
+            kind="system_python",
+            executable=host_python.path,
+        )
+        seen_keys = {str(p).lower() for p in sp_dirs}
+        for up in scanner.discover_matching_user_site(host_python.version):
+            if str(up).lower() not in seen_keys:
+                sp_dirs.append(up)
+                seen_keys.add(str(up).lower())
+
+        scanned = scanner.ScannedEnv(
+            path=str(py_root),
+            python_version=host_python.version,
+            disk_bytes=0,
+            broken=False,
+            kind="system_python",
+            executable=str(host_python.path),
+            site_packages=tuple(str(p) for p in sp_dirs),
+        )
+        direct_recs = scanner.list_packages_direct(scanned, site_packages_dirs=sp_dirs)
+        if direct_recs:
             pkgs: list[InstalledPackage] = []
-            for rec in scanner.list_packages_direct(scanned):
+            for rec in direct_recs:
                 name = str(rec.get("name") or "")
                 if not name:
                     continue
@@ -94,9 +105,26 @@ class PackageResolver:
                         version=str(rec.get("version") or ""),
                         role="orphan",
                         claimed_by=(),
+                        scope=str(rec.get("scope") or "global"),
                     )
                 )
             return pkgs
+
+        try:
+            fallback = self.uv.list_packages(host_python.path)
+            return [
+                InstalledPackage(
+                    name=p.name,
+                    normalized_name=p.normalized_name,
+                    version=p.version,
+                    role=p.role,
+                    claimed_by=p.claimed_by,
+                    scope=p.scope or "global",
+                )
+                for p in fallback
+            ]
+        except Exception:
+            return []
 
     # ------------------------------------------------------------------
     # Tier 2: Managed Virtual Environment Package Inventory

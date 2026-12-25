@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QThread, Signal
+from PySide6.QtCore import QSize, QThread, Qt, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -23,13 +23,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from labenv.core.elevated import run_elevated_package_action
+from labenv.core.elevated import (
+    is_protected_core_package,
+    run_elevated_package_action,
+    run_system_package_batch_uninstall,
+)
 from labenv.core.process_runner import CancellationToken
 from labenv.core.scanner import ScannedEnv, deep_list_packages, scan_environments
 from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
-from labenv.ui.views.dialogs.elevated_pkg_dialog import ElevatedPackageDialog
+from labenv.ui.views.dialogs.elevated_pkg_dialog import (
+    ElevatedErrorDialog,
+    ElevatedPackageDialog,
+)
 
 
 class _Worker(QThread):
@@ -194,6 +201,37 @@ class ScanDialog(QDialog):
         action_bar.addWidget(self.filter_combo)
         lay.addLayout(action_bar)
 
+        # Batch removal bar & checkable 3-column table (shown for system_python rows)
+        self.pkg_batch_widget = QWidget()
+        batch_lay = QHBoxLayout(self.pkg_batch_widget)
+        batch_lay.setContentsMargins(0, 0, 0, 0)
+        self.select_third_party_btn = QPushButton()
+        self.select_third_party_btn.clicked.connect(self.select_third_party_packages)
+        batch_lay.addWidget(self.select_third_party_btn)
+
+        self.clear_pkg_sel_btn = QPushButton()
+        self.clear_pkg_sel_btn.clicked.connect(self.clear_package_selection)
+        batch_lay.addWidget(self.clear_pkg_sel_btn)
+
+        batch_lay.addStretch(1)
+
+        self.batch_remove_btn = QPushButton()
+        self.batch_remove_btn.setEnabled(False)
+        self.batch_remove_btn.clicked.connect(self.open_batch_remove_dialog)
+        batch_lay.addWidget(self.batch_remove_btn)
+        self.pkg_batch_widget.setVisible(False)
+        lay.addWidget(self.pkg_batch_widget)
+
+        self.pkg_table = QTableWidget(0, 3)
+        self.pkg_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.pkg_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.pkg_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.pkg_table.setAlternatingRowColors(True)
+        self.pkg_table.setMaximumHeight(160)
+        self.pkg_table.itemChanged.connect(lambda _item: self._update_batch_state())
+        self.pkg_table.setVisible(False)
+        lay.addWidget(self.pkg_table)
+
         self.pkg_view = QPlainTextEdit()
         self.pkg_view.setReadOnly(True)
         self.pkg_view.setMaximumHeight(120)
@@ -226,6 +264,8 @@ class ScanDialog(QDialog):
         self.packages_btn.setIconSize(sz)
         self.elevated_pkg_btn.setIcon(make_svg_icon("shield", tokens.warning))
         self.elevated_pkg_btn.setIconSize(sz)
+        self.batch_remove_btn.setIcon(make_svg_icon("shield", tokens.danger))
+        self.batch_remove_btn.setIconSize(sz)
         self.prune_btn.setIcon(make_svg_icon("trash", tokens.text_secondary))
         self.prune_btn.setIconSize(sz)
 
@@ -239,6 +279,8 @@ class ScanDialog(QDialog):
         self.adopt_btn.setText(self._t("scan.adopt_btn"))
         self.packages_btn.setText(self._t("scan.packages_btn"))
         self.elevated_pkg_btn.setText(self._t("elevated.btn"))
+        self.select_third_party_btn.setText(self._t("elevated.select_3p_btn"))
+        self.clear_pkg_sel_btn.setText(self._t("elevated.clear_sel_btn"))
         self.prune_btn.setText(self._t("scan.prune_btn"))
         self.filter_lbl.setText(self._t("scan.filter.label"))
         self.filter_combo.blockSignals(True)
@@ -261,6 +303,15 @@ class ScanDialog(QDialog):
                 self._t("scan.col.source"),
             ]
         )
+        self.pkg_table.setHorizontalHeaderLabels(
+            [
+                self._t("envs.host_col.name"),
+                self._t("envs.host_col.version"),
+                self._t("envs.host_col.scope"),
+            ]
+        )
+        self._retranslate_pkg_scope_cells()
+        self._update_batch_state()
         self._render()
         if self._cancel_token is not None and self._worker is not None and self._worker.isRunning():
             self.progress_lbl.setText(
@@ -332,6 +383,9 @@ class ScanDialog(QDialog):
             and env.executable
         )
         self.elevated_pkg_btn.setEnabled(can_elevate)
+        self.pkg_batch_widget.setVisible(can_elevate)
+        self.pkg_table.setVisible(can_elevate)
+        self._update_batch_state()
 
     def _selected(self) -> ScannedEnv | None:
         sel = self.table.selectionModel()
@@ -372,7 +426,9 @@ class ScanDialog(QDialog):
         self._last_cancelled = False
         self._current_progress_path = ""
         self.table.setRowCount(0)
+        self.pkg_table.setRowCount(0)
         self.pkg_view.clear()
+        self._update_batch_state()
         self._cancel_token = CancellationToken()
         self._set_scanning_ui(True)
         self.progress_lbl.setText(self._t("scan.progress", count=0, path=""))
@@ -489,12 +545,98 @@ class ScanDialog(QDialog):
         if self._on_adopted:
             self._on_adopted()
 
+    def _scope_label(self, scope: str) -> str:
+        return self._t("pkg.scope.user_site" if scope == "user_site" else "pkg.scope.global")
+
+    def _retranslate_pkg_scope_cells(self) -> None:
+        self.pkg_table.blockSignals(True)
+        for row in range(self.pkg_table.rowCount()):
+            name_item = self.pkg_table.item(row, 0)
+            if name_item is None:
+                continue
+            scope = str(name_item.data(Qt.ItemDataRole.UserRole) or "global")
+            self.pkg_table.setItem(row, 2, QTableWidgetItem(self._scope_label(scope)))
+        self.pkg_table.blockSignals(False)
+
+    def _checked_packages(self) -> list[tuple[str, str]]:
+        checked: list[tuple[str, str]] = []
+        for row in range(self.pkg_table.rowCount()):
+            item = self.pkg_table.item(row, 0)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                scope = str(item.data(Qt.ItemDataRole.UserRole) or "global")
+                checked.append((item.text(), scope))
+        return checked
+
+    def _update_batch_state(self) -> None:
+        count = len(self._checked_packages())
+        self.batch_remove_btn.setText(self._t("elevated.batch_remove_btn", count=count))
+        env = self._selected()
+        can_elevate = bool(
+            env is not None
+            and env.kind == "system_python"
+            and not env.broken
+            and env.isolated_from_manager
+            and env.executable
+        )
+        self.batch_remove_btn.setEnabled(can_elevate and count > 0)
+
+    def select_third_party_packages(self) -> None:
+        self.pkg_table.blockSignals(True)
+        for row in range(self.pkg_table.rowCount()):
+            item = self.pkg_table.item(row, 0)
+            if item is None:
+                continue
+            state = (
+                Qt.CheckState.Unchecked
+                if is_protected_core_package(item.text())
+                else Qt.CheckState.Checked
+            )
+            item.setCheckState(state)
+        self.pkg_table.blockSignals(False)
+        self._update_batch_state()
+
+    def clear_package_selection(self) -> None:
+        self.pkg_table.blockSignals(True)
+        for row in range(self.pkg_table.rowCount()):
+            item = self.pkg_table.item(row, 0)
+            if item is not None:
+                item.setCheckState(Qt.CheckState.Unchecked)
+        self.pkg_table.blockSignals(False)
+        self._update_batch_state()
+
+    def _populate_pkg_table(self, pkgs: list[dict]) -> None:
+        self.pkg_table.blockSignals(True)
+        self.pkg_table.setRowCount(len(pkgs))
+        for row, p in enumerate(pkgs):
+            scope = str(p.get("scope") or "global")
+            name_item = QTableWidgetItem(str(p["name"]))
+            name_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            name_item.setCheckState(Qt.CheckState.Unchecked)
+            name_item.setData(Qt.ItemDataRole.UserRole, scope)
+            self.pkg_table.setItem(row, 0, name_item)
+            self.pkg_table.setItem(row, 1, QTableWidgetItem(str(p["version"])))
+            self.pkg_table.setItem(row, 2, QTableWidgetItem(self._scope_label(scope)))
+        self.pkg_table.blockSignals(False)
+        self._update_batch_state()
+
+    def _theme_tokens(self) -> ThemeTokens:
+        if self._tokens is not None:
+            return self._tokens
+        from labenv.ui.theme.tokens import LIGHT_TOKENS
+
+        return LIGHT_TOKENS
+
     def load_selected_packages(self) -> None:
         env = self._selected()
         if env is None:
             return
 
         def _done(pkgs: list[dict]) -> None:
+            self._populate_pkg_table(pkgs)
             if not pkgs:
                 self.pkg_view.setPlainText(self._t("scan.packages_empty"))
                 return
@@ -510,6 +652,60 @@ class ScanDialog(QDialog):
 
         self._run_async(self._broker.uv.cache_prune, _done)
 
+    def open_batch_remove_dialog(self) -> None:
+        env = self._selected()
+        if (
+            env is None
+            or env.kind != "system_python"
+            or env.broken
+            or not env.isolated_from_manager
+            or not env.executable
+        ):
+            self.summary_lbl.setText(self._t("elevated.no_python"))
+            return
+        checked = self._checked_packages()
+        if not checked:
+            return
+        tokens = self._theme_tokens()
+        dlg = ElevatedPackageDialog(
+            env.executable,
+            tokens,
+            site_packages=tuple(Path(p) for p in env.site_packages),
+            initial_action="uninstall",
+            batch_packages=checked,
+            i18n=self._i18n,
+            parent=self,
+        )
+        if dlg.exec() != ElevatedPackageDialog.DialogCode.Accepted:
+            return
+        req = dlg.build_request()
+
+        def _done(res) -> None:
+            if res.cancelled:
+                self.summary_lbl.setText(self._t("elevated.cancelled"))
+            elif res.succeeded:
+                self.summary_lbl.setText(
+                    self._t("elevated.batch_removed", count=len(req.packages))
+                )
+                self.load_selected_packages()
+            else:
+                self.summary_lbl.setText(self._t("elevated.failed", message=res.message))
+                ElevatedErrorDialog(res, tokens, i18n=self._i18n, parent=self).exec()
+
+        self._run_async(
+            lambda: run_system_package_batch_uninstall(
+                self._broker.uv.uv_binary,
+                req.python_path,
+                global_packages=req.global_packages,
+                user_site_packages=req.user_site_packages,
+                site_packages=tuple(Path(p) for p in env.site_packages),
+                allow_break_system_packages=req.allow_break_system_packages,
+                allow_protected_packages=req.allow_protected_packages,
+                offline=bool(self._broker.settings.offline_mode),
+            ),
+            _done,
+        )
+
     def open_elevated_dialog(self) -> None:
         env = self._selected()
         if (
@@ -521,15 +717,11 @@ class ScanDialog(QDialog):
         ):
             self.summary_lbl.setText(self._t("elevated.no_python"))
             return
-        if self._tokens is None:
-            from labenv.ui.theme.tokens import LIGHT_TOKENS
-
-            tokens = LIGHT_TOKENS
-        else:
-            tokens = self._tokens
+        tokens = self._theme_tokens()
         dlg = ElevatedPackageDialog(
             env.executable,
             tokens,
+            site_packages=tuple(Path(p) for p in env.site_packages),
             i18n=self._i18n,
             parent=self,
         )
@@ -551,6 +743,7 @@ class ScanDialog(QDialog):
                 self.load_selected_packages()
             else:
                 self.summary_lbl.setText(self._t("elevated.failed", message=res.message))
+                ElevatedErrorDialog(res, tokens, i18n=self._i18n, parent=self).exec()
 
         self._run_async(
             lambda: run_elevated_package_action(
@@ -558,7 +751,9 @@ class ScanDialog(QDialog):
                 req.python_path,
                 req.action,
                 req.packages,
+                site_packages=tuple(Path(p) for p in env.site_packages),
                 allow_break_system_packages=req.allow_break_system_packages,
+                allow_protected_packages=req.allow_protected_packages,
                 offline=bool(self._broker.settings.offline_mode),
             ),
             _done,

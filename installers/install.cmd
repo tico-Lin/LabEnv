@@ -147,13 +147,18 @@ if not defined UV_BIN (
 )
 
 set "UV_OFF="
-if "%OFFLINE%"=="1" set "UV_OFF=--offline"
+set "UV_PY_PREF="
+if "%OFFLINE%"=="1" (
+  set "UV_OFF=--offline"
+) else (
+  set "UV_PY_PREF=--python-preference only-managed"
+)
 set "SLOT=!INSTALL_DIR!\slots\slot_a"
 if exist "!SLOT!" (
   echo   replacing existing slot_a
   rmdir /s /q "!SLOT!"
 )
-"!UV_BIN!" !UV_OFF! venv --python 3.12 "!SLOT!" >nul
+"!UV_BIN!" !UV_OFF! venv !UV_PY_PREF! --python 3.12 "!SLOT!" >nul
 if errorlevel 1 (echo ERROR: could not create slot_a.& exit /b 1)
 echo   slot_a created with managed Python 3.12
 
