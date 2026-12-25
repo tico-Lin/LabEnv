@@ -101,7 +101,9 @@ say "  dir=$INSTALL_DIR mode=$MODE desktop=$DESKTOP path=$ADD_PATH"
 # ---------------------------------------------------------------- Step 3
 say "== Step 3/4: Isolated build =="
 mkdir -p "$INSTALL_DIR"/{tools/uv,slots,python,launcher,bin,downloads}
-export UV_PYTHON_INSTALL_DIR="$INSTALL_DIR/python"
+if [ "$OFFLINE" -eq 0 ]; then
+  export UV_PYTHON_INSTALL_DIR="$INSTALL_DIR/python"
+fi
 export UV_NO_CONFIG=1
 
 if [ -z "$UV_BIN" ]; then

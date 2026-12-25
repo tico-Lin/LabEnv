@@ -193,6 +193,7 @@ def test_cli_lang_flag_and_env_preserve_json_schema(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     expected_prefix = load_locale_catalog("zh-TW")["cli.env.created"].split("{env_id}")[0]
     assert expected_prefix in proc_create.stdout
@@ -206,6 +207,7 @@ def test_cli_lang_flag_and_env_preserve_json_schema(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     expected_ja_suffix = load_locale_catalog("ja")["cli.sync.up_to_date"].split("{env_id}")[-1]
     assert expected_ja_suffix in proc_sync.stdout
@@ -217,6 +219,7 @@ def test_cli_lang_flag_and_env_preserve_json_schema(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     envs_payload = json.loads(proc_json.stdout)
     assert isinstance(envs_payload, list) and len(envs_payload) == 1
@@ -229,6 +232,7 @@ def test_cli_lang_flag_and_env_preserve_json_schema(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert json.loads(proc_apps_json.stdout) == []
 

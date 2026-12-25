@@ -305,6 +305,7 @@ def test_cli_env_scan_json(tmp_path: Path) -> None:
          "env", "scan", str(tmp_path / "a")],
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert res.returncode == 0, res.stderr
     data = json.loads(res.stdout)
@@ -382,6 +383,7 @@ def test_cli_offline_flag_is_accepted(tmp_path: Path) -> None:
          "--json", "env", "list"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     assert res.returncode == 0, res.stderr
     assert json.loads(res.stdout) == []
@@ -420,6 +422,10 @@ def test_install_cmd_and_sh_have_no_local_paths_or_emoji() -> None:
         assert not re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF]", text)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX bash syntax check runs on Linux/macOS and in CI Git Bash step",
+)
 def test_install_sh_syntax() -> None:
     res = subprocess.run(["bash", "-n", str(INSTALLERS / "install.sh")], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr

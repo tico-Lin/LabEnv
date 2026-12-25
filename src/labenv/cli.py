@@ -176,6 +176,12 @@ def _resolve_cli_i18n(ns_lang: str | None, settings_lang: str | None = None) -> 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = _build_parser()
     ns = parser.parse_args(list(argv) if argv is not None else None)
     i18n = _resolve_cli_i18n(ns.lang)

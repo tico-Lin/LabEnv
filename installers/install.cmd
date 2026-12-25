@@ -111,7 +111,7 @@ echo.
 echo == Step 3/4: Isolated build ==
 for %%D in ("tools\uv" "slots" "python" "launcher" "bin" "downloads") do mkdir "!INSTALL_DIR!\%%~D" 2>nul
 set "LE_DIR=!INSTALL_DIR!"
-set "UV_PYTHON_INSTALL_DIR=!INSTALL_DIR!\python"
+if "%OFFLINE%"=="0" set "UV_PYTHON_INSTALL_DIR=!INSTALL_DIR!\python"
 set "UV_NO_CONFIG=1"
 
 if not defined UV_BIN (
