@@ -442,12 +442,24 @@ def test_install_sh_offline_smoke(tmp_path: Path) -> None:
     inst = tmp_path / "inst dir"
     res = subprocess.run(
         ["bash", str(INSTALLERS / "install.sh"), "--yes", "--cli", "--offline", "--no-path",
-         "--dir", str(inst), "--wheel", str(wheel)],
+         "--lang", "ja", "--dir", str(inst), "--wheel", str(wheel)],
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
     )
     assert res.returncode == 0, res.stdout + res.stderr
+    settings = json.loads((inst / "settings.json").read_text(encoding="utf-8"))
+    assert settings["language"] == "ja"
+    res2 = subprocess.run(
+        ["bash", str(INSTALLERS / "install.sh"), "--yes", "--cli", "--offline", "--no-path",
+         "--lang", "fr", "--dir", str(inst), "--wheel", str(wheel)],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    )
+    assert res2.returncode == 0, res2.stdout + res2.stderr
+    settings2 = json.loads((inst / "settings.json").read_text(encoding="utf-8"))
+    assert settings2["language"] == "ja"
     ptr = json.loads((inst / "manager_active_slot.json").read_text(encoding="utf-8"))
     assert ptr["active_slot"] == "slot_a"
     out = subprocess.run([str(inst / "bin" / "labenv"), "--version"], capture_output=True, text=True)

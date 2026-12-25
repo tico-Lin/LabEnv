@@ -3,8 +3,8 @@ chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 set "SELF=%~f0"
 rem LabEnv bootstrap installer for Windows. No MSI, no preinstalled Python, no admin rights.
-rem Options: /Y  /CLI  /GUI  /DIR path  /WHEEL file  /VERSION x.y.z  /OFFLINE  /NOSHORTCUT  /NOPATH
-rem Env:     LABENV_INSTALL_VERSION  LABENV_INSTALL_WHEEL  LABENV_INSTALL_REPO  LABENV_GITHUB_TOKEN
+rem Options: /Y  /CLI  /GUI  /DIR path  /WHEEL file  /VERSION x.y.z  /LANG code  /OFFLINE  /NOSHORTCUT  /NOPATH
+rem Env:     LABENV_INSTALL_VERSION  LABENV_INSTALL_WHEEL  LABENV_INSTALL_REPO  LABENV_INSTALL_LANG  LABENV_GITHUB_TOKEN
 rem Note:    install paths containing an exclamation mark are not supported.
 
 set "ASSUME_YES=0"
@@ -20,6 +20,8 @@ set "LE_VERSION="
 if defined LABENV_INSTALL_VERSION set "LE_VERSION=%LABENV_INSTALL_VERSION%"
 set "WHEEL="
 if defined LABENV_INSTALL_WHEEL set "WHEEL=%LABENV_INSTALL_WHEEL%"
+set "LE_LANG="
+if defined LABENV_INSTALL_LANG set "LE_LANG=%LABENV_INSTALL_LANG%"
 
 :parse
 if "%~1"=="" goto :parsed
@@ -33,6 +35,7 @@ if /i "%~1"=="/NOPATH" set "DO_PATH=n"
 if /i "%~1"=="/DIR" (set "INSTALL_DIR=%~2" & shift /1 & shift /1 & goto :parse)
 if /i "%~1"=="/WHEEL" (set "WHEEL=%~2" & shift /1 & shift /1 & goto :parse)
 if /i "%~1"=="/VERSION" (set "LE_VERSION=%~2" & shift /1 & shift /1 & goto :parse)
+if /i "%~1"=="/LANG" (set "LE_LANG=%~2" & shift /1 & shift /1 & goto :parse)
 shift /1
 goto :parse
 :parsed
@@ -50,7 +53,7 @@ if "%USE_GUI_WIZARD%"=="1" (
   set "WIZ_PS1=%TEMP%\labenv-wizard-%RANDOM%-%RANDOM%.ps1"
   powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines=Get-Content -LiteralPath $env:LE_SELF -Encoding UTF8 | Where-Object { $_.StartsWith('::WIZ::') } | ForEach-Object { $_.Substring(7) }; if(-not $lines){ exit 99 }; [IO.File]::WriteAllText($env:WIZ_PS1, ($lines -join [Environment]::NewLine), (New-Object Text.UTF8Encoding $false))"
   if not errorlevel 1 (
-    powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "!WIZ_PS1!" -Installer "!SELF!"
+    powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "!WIZ_PS1!" -Installer "!SELF!" -Lang "!LE_LANG!"
     set "WIZ_RC=!ERRORLEVEL!"
     del /q "!WIZ_PS1!" >nul 2>&1
     if not "!WIZ_RC!"=="99" exit /b !WIZ_RC!
@@ -195,6 +198,10 @@ for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "[DateTime]::U
 ) > "!INSTALL_DIR!\manager_active_slot.json.tmp"
 move /y "!INSTALL_DIR!\manager_active_slot.json.tmp" "!INSTALL_DIR!\manager_active_slot.json" >nul
 
+if not defined LE_LANG goto :skip_seed_lang
+"!PY!" -c "import json, pathlib, sys; from labenv.core.config import Settings; from labenv.core.i18n import SUPPORTED_LOCALES; lang=sys.argv[1].strip(); p=pathlib.Path(sys.argv[2]); lang in SUPPORTED_LOCALES or sys.exit(0); raw=json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}; cur=raw.get('language') if isinstance(raw, dict) else None; (not cur or cur=='system') and (lambda s: (setattr(s, 'language', lang), s.save(p)))(Settings.load(p))" "!LE_LANG!" "!INSTALL_DIR!\settings.json" >nul 2>&1
+:skip_seed_lang
+
 (
   echo @echo off
   echo "!BASE_HOME!\python.exe" "!INSTALL_DIR!\launcher\launcher.py" cli %%*
@@ -263,17 +270,29 @@ exit /b 0
 ::UN::(goto) 2>nul & del /q "%ROOT%\uninstall.cmd"
 ::UN:::do_purge
 ::UN::cd /d "%TEMP%"
-::UN::(goto) 2>nul & rmdir /s /q "%ROOT%"
-::WIZ::param([string]$Installer = '')
+::UN::(goto) 2>nul & rmdir /s /q "%ROOT%"::WIZ::param([string]$Installer = '', [string]$Lang = '')
 ::WIZ::try {
 ::WIZ::  Add-Type -AssemblyName System.Windows.Forms
 ::WIZ::  Add-Type -AssemblyName System.Drawing
 ::WIZ::} catch { exit 99 }
 ::WIZ::[System.Windows.Forms.Application]::EnableVisualStyles()
-::WIZ::$langKey = if ([Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*') { 'zh-TW' } else { 'en' }
-::WIZ::$b64 = 'eyJlbiI6IHsidGl0bGUiOiAiTGFiRW52IFNldHVwIiwgImhlYWRpbmciOiAiV2VsY29tZSB0byBMYWJFbnYiLCAiaW50cm8iOiAiTGFiRW52IG1hbmFnZXMgaXNvbGF0ZWQgUHl0aG9uIGVudmlyb25tZW50cyBhbmQgbGFiIG1pY3JvLWFwcHMgd2l0aG91dCBjaGFuZ2luZyB5b3VyIHN5c3RlbSBQQVRIIG9yIHJlcXVpcmluZyBhZG1pbmlzdHJhdG9yIHJpZ2h0cy4iLCAic3RhdHVzX2NoZWNraW5nIjogIkNoZWNraW5nIHN5c3RlbSBlbnZpcm9ubWVudC4uLiIsICJzdGF0dXNfcmVhZHkiOiAiUmVhZHkgdG8gaW5zdGFsbC4gUmVxdWlyZWQgdG9vbHMgd2lsbCBiZSBkb3dubG9hZGVkIGF1dG9tYXRpY2FsbHkgaWYgbWlzc2luZy4iLCAic3RhdHVzX3V2IjogInV2IGVuZ2luZSIsICJzdGF0dXNfcHkiOiAiUHl0aG9uIDMuMTIrIiwgInN0YXR1c19leGlzdGluZyI6ICJFeGlzdGluZyBMYWJFbnYiLCAic3RhdHVzX2ZvdW5kIjogIkZvdW5kIiwgInN0YXR1c19hdXRvIjogIldpbGwgZmV0Y2ggYXV0b21hdGljYWxseSIsICJzdGF0dXNfbm9uZSI6ICJOb3QgaW5zdGFsbGVkIiwgInN0YXR1c191cGdyYWRlIjogIkluc3RhbGxlZCAoZGF0YSBrZXB0KSIsICJidG5faW5zdGFsbCI6ICJPbmUtQ2xpY2sgSW5zdGFsbCAoUmVjb21tZW5kZWQpIiwgImJ0bl9hZHZfc2hvdyI6ICJBZHZhbmNlZCBTZXR0aW5ncyAoUHJvKSAgKyIsICJidG5fYWR2X2hpZGUiOiAiQWR2YW5jZWQgU2V0dGluZ3MgKFBybykgIC0iLCAiYnRuX2xvZ19zaG93IjogIlNob3cgbGl2ZSBsb2cgICsiLCAiYnRuX2xvZ19oaWRlIjogIkhpZGUgbGl2ZSBsb2cgIC0iLCAibGJsX2RpciI6ICJJbnN0YWxsIGZvbGRlcjoiLCAiYnRuX2Jyb3dzZSI6ICJCcm93c2UuLi4iLCAiY2hrX2NsaSI6ICJDTEkgb25seSAobm8gZGVza3RvcCBHVUkpIiwgImNoa19zaG9ydGN1dCI6ICJDcmVhdGUgRGVza3RvcCBhbmQgU3RhcnQtbWVudSBzaG9ydGN1dHMgKG5vIGNvbnNvbGUgd2luZG93KSIsICJjaGtfcGF0aCI6ICJBZGQgbGFiZW52IGNvbW1hbmQgdG8gbXkgdXNlciBQQVRIIiwgImxibF92ZXIiOiAiUGluIHZlcnNpb24gKG9wdGlvbmFsKToiLCAibGJsX3doZWVsIjogIkxvY2FsIHdoZWVsIChvcHRpb25hbCk6IiwgImJ0bl93aGVlbCI6ICJDaG9vc2UuLi4iLCAiaW5zdGFsbGluZyI6ICJJbnN0YWxsaW5nIExhYkVudiwgcGxlYXNlIHdhaXQuLi4iLCAiZG9uZV9vayI6ICJJbnN0YWxsYXRpb24gY29tcGxldGUhIExhYkVudiBpcyByZWFkeSB0byB1c2UuIiwgImRvbmVfZmFpbCI6ICJJbnN0YWxsYXRpb24gZmFpbGVkLiBFeHBhbmQgdGhlIGxpdmUgbG9nIGZvciBkZXRhaWxzLiIsICJjaGtfbGF1bmNoIjogIkxhdW5jaCBMYWJFbnYgbm93IiwgImJ0bl9maW5pc2giOiAiRmluaXNoIiwgImJ0bl9jbG9zZSI6ICJDbG9zZSIsICJwaWNrX2RpciI6ICJTZWxlY3QgdGhlIHBhcmVudCBmb2xkZXIgZm9yIExhYkVudiIsICJwaWNrX3doZWVsIjogIlNlbGVjdCBMYWJFbnYgd2hlZWwgZmlsZSJ9LCAiemgtVFciOiB7InRpdGxlIjogIkxhYkVudiDlronoo53nsr7pnYgiLCAiaGVhZGluZyI6ICLmraHov47kvb/nlKggTGFiRW52IiwgImludHJvIjogIkxhYkVudiDngrrlr6bpqZflrqTlvq7nqIvlvI/mj5DkvpvpmpTpm6LnmoQgUHl0aG9uIOeSsOWig+euoeeQhu+8jOWFjeezu+e1seeuoeeQhuWToeasiumZkOOAgeS4jeaxoeafk+ezu+e1seWFqOWfnyBQQVRI44CCIiwgInN0YXR1c19jaGVja2luZyI6ICLmraPlnKjmqqLmn6Xns7vntbHnkrDlooMuLi4iLCAic3RhdHVzX3JlYWR5IjogIuW3sua6luWCmeWwsee3ku+8jOe8uuWwkeeahOWFg+S7tuWwh+WcqOWuieijneaZguiHquWLleS4i+i8ieOAgiIsICJzdGF0dXNfdXYiOiAidXYg5byV5pOOIiwgInN0YXR1c19weSI6ICJQeXRob24gMy4xMisiLCAic3RhdHVzX2V4aXN0aW5nIjogIuaXouaciSBMYWJFbnYiLCAic3RhdHVzX2ZvdW5kIjogIuW3suWFt+WCmSIsICJzdGF0dXNfYXV0byI6ICLlsIfoh6rli5XkuIvovIkiLCAic3RhdHVzX25vbmUiOiAi5bCa5pyq5a6J6KOdIiwgInN0YXR1c191cGdyYWRlIjogIuW3suWuieijne+8iOS/neeVmeizh+aWme+8iSIsICJidG5faW5zdGFsbCI6ICLkuIDpjbXlronoo53vvIjmjqjolqbvvIkiLCAiYnRuX2Fkdl9zaG93IjogIumAsumajuioreWumu+8iOWwiOalre+8iSAgKyIsICJidG5fYWR2X2hpZGUiOiAi6YCy6ZqO6Kit5a6a77yI5bCI5qWt77yJICAtIiwgImJ0bl9sb2dfc2hvdyI6ICLpoa/npLrljbPmmYLml6XoqowgICsiLCAiYnRuX2xvZ19oaWRlIjogIumaseiXj+WNs+aZguaXpeiqjCAgLSIsICJsYmxfZGlyIjogIuWuieijneizh+aWmeWkvu+8miIsICJidG5fYnJvd3NlIjogIueAj+imvS4uLiIsICJjaGtfY2xpIjogIuWDheWuieijneWRveS7pOWIl+aooeW8j++8iENMSe+8jOS4jeWQq+ahjOmdouS7i+mdou+8iSIsICJjaGtfc2hvcnRjdXQiOiAi5bu656uL5qGM6Z2i6IiH6ZaL5aeL5Yqf6IO96KGo5o235b6R77yI54Sh6buR56qX77yJIiwgImNoa19wYXRoIjogIuWwhyBsYWJlbnYg5oyH5Luk5Yqg5YWl5L2/55So6ICFIFBBVEgiLCAibGJsX3ZlciI6ICLmjIflrprniYjmnKzvvIjpgbjloavvvInvvJoiLCAibGJsX3doZWVsIjogIuacrOWcsCB3aGVlbCDmqpTvvIjpgbjloavvvInvvJoiLCAiYnRuX3doZWVsIjogIumBuOaTh+aqlOahiC4uLiIsICJpbnN0YWxsaW5nIjogIuato+WcqOWuieijnSBMYWJFbnbvvIzoq4vnqI3lgJkuLi4iLCAiZG9uZV9vayI6ICLlronoo53lrozmiJDvvIFMYWJFbnYg5bey5Y+v56uL5Y2z5L2/55So44CCIiwgImRvbmVfZmFpbCI6ICLlronoo53lpLHmlZfvvIzoq4vlsZXplovljbPmmYLml6Xoqozmn6XnnIvljp/lm6DjgIIiLCAiY2hrX2xhdW5jaCI6ICLnq4vljbPllZ/li5UgTGFiRW52IiwgImJ0bl9maW5pc2giOiAi5a6M5oiQIiwgImJ0bl9jbG9zZSI6ICLpl5zplokiLCAicGlja19kaXIiOiAi6KuL6YG45pOH6KaB5a6J6KOdIExhYkVudiDnmoTkuIrlsaTos4fmlpnlpL4iLCAicGlja193aGVlbCI6ICLoq4vpgbjmk4cgTGFiRW52IHdoZWVsIOaqlOahiCJ9fQ=='
+::WIZ::$b64 = 'eyJlbiI6eyJsYW5nX25hbWUiOiJFbmdsaXNoIiwidGl0bGUiOiJMYWJFbnYgU2V0dXAiLCJoZWFkaW5nIjoiV2VsY29tZSB0byBMYWJFbnYiLCJpbnRybyI6IkxhYkVudiBtYW5hZ2VzIGlzb2xhdGVkIFB5dGhvbiBlbnZpcm9ubWVudHMgYW5kIGxhYiBtaWNyby1hcHBzIHdpdGhvdXQgY2hhbmdpbmcgeW91ciBzeXN0ZW0gUEFUSCBvciByZXF1aXJpbmcgYWRtaW5pc3RyYXRvciByaWdodHMuIiwic3RhdHVzX2NoZWNraW5nIjoiQ2hlY2tpbmcgc3lzdGVtIGVudmlyb25tZW50Li4uIiwic3RhdHVzX3JlYWR5IjoiUmVhZHkgdG8gaW5zdGFsbC4gUmVxdWlyZWQgdG9vbHMgd2lsbCBiZSBkb3dubG9hZGVkIGF1dG9tYXRpY2FsbHkgaWYgbWlzc2luZy4iLCJzdGF0dXNfdXYiOiJ1diBlbmdpbmUiLCJzdGF0dXNfcHkiOiJQeXRob24gMy4xMisiLCJzdGF0dXNfZXhpc3RpbmciOiJFeGlzdGluZyBMYWJFbnYiLCJzdGF0dXNfZm91bmQiOiJGb3VuZCIsInN0YXR1c19hdXRvIjoiV2lsbCBmZXRjaCBhdXRvbWF0aWNhbGx5Iiwic3RhdHVzX25vbmUiOiJOb3QgaW5zdGFsbGVkIiwic3RhdHVzX3VwZ3JhZGUiOiJJbnN0YWxsZWQgKGRhdGEga2VwdCkiLCJidG5faW5zdGFsbCI6Ik9uZS1DbGljayBJbnN0YWxsIChSZWNvbW1lbmRlZCkiLCJidG5fYWR2X3Nob3ciOiJBZHZhbmNlZCBTZXR0aW5ncyAoUHJvKSAgKyIsImJ0bl9hZHZfaGlkZSI6IkFkdmFuY2VkIFNldHRpbmdzIChQcm8pICAtIiwiYnRuX2xvZ19zaG93IjoiU2hvdyBsaXZlIGxvZyAgKyIsImJ0bl9sb2dfaGlkZSI6IkhpZGUgbGl2ZSBsb2cgIC0iLCJsYmxfZGlyIjoiSW5zdGFsbCBmb2xkZXI6IiwiYnRuX2Jyb3dzZSI6IkJyb3dzZS4uLiIsImNoa19jbGkiOiJDTEkgb25seSAobm8gZGVza3RvcCBHVUkpIiwiY2hrX3Nob3J0Y3V0IjoiQ3JlYXRlIERlc2t0b3AgYW5kIFN0YXJ0LW1lbnUgc2hvcnRjdXRzIChubyBjb25zb2xlIHdpbmRvdykiLCJjaGtfcGF0aCI6IkFkZCBsYWJlbnYgY29tbWFuZCB0byBteSB1c2VyIFBBVEgiLCJsYmxfdmVyIjoiUGluIHZlcnNpb24gKG9wdGlvbmFsKToiLCJsYmxfd2hlZWwiOiJMb2NhbCB3aGVlbCAob3B0aW9uYWwpOiIsImJ0bl93aGVlbCI6IkNob29zZS4uLiIsImluc3RhbGxpbmciOiJJbnN0YWxsaW5nIExhYkVudiwgcGxlYXNlIHdhaXQuLi4iLCJkb25lX29rIjoiSW5zdGFsbGF0aW9uIGNvbXBsZXRlISBMYWJFbnYgaXMgcmVhZHkgdG8gdXNlLiIsImRvbmVfZmFpbCI6Ikluc3RhbGxhdGlvbiBmYWlsZWQuIEV4cGFuZCB0aGUgbGl2ZSBsb2cgZm9yIGRldGFpbHMuIiwiY2hrX2xhdW5jaCI6IkxhdW5jaCBMYWJFbnYgbm93IiwiYnRuX2ZpbmlzaCI6IkZpbmlzaCIsImJ0bl9jbG9zZSI6IkNsb3NlIiwicGlja19kaXIiOiJTZWxlY3QgdGhlIHBhcmVudCBmb2xkZXIgZm9yIExhYkVudiIsInBpY2tfd2hlZWwiOiJTZWxlY3QgTGFiRW52IHdoZWVsIGZpbGUifSwiemgtVFciOnsibGFuZ19uYW1lIjoi57mB6auU5Lit5paHIiwidGl0bGUiOiJMYWJFbnYg5a6J6KOd57K+6Z2IIiwiaGVhZGluZyI6Iuatoei/juS9v+eUqCBMYWJFbnYiLCJpbnRybyI6IkxhYkVudiDmnIPlnKjnjajnq4vpmpTpm6LnmoTomZvmk6znkrDlooPkuK3nrqHnkIblr6bpqZflrqQgUHl0aG9uIOW+rueoi+W8j++8jOeEoemgiOezu+e1seeuoeeQhuWToeasiumZkO+8jOS5n+S4jeacg+abtOWLleezu+e1seWFqOWfnyBQQVRI44CCIiwic3RhdHVzX2NoZWNraW5nIjoi5q2j5Zyo5qqi5p+l57O757Wx55Kw5aKDLi4uIiwic3RhdHVzX3JlYWR5Ijoi5bey5rqW5YKZ5bCx57eS77yM57y65bCR55qE5bel5YW35pyD5Zyo5a6J6KOd5pmC6Ieq5YuV5LiL6LyJ44CCIiwic3RhdHVzX3V2IjoidXYg5byV5pOOIiwic3RhdHVzX3B5IjoiUHl0aG9uIDMuMTIrIiwic3RhdHVzX2V4aXN0aW5nIjoi5pei5pyJIExhYkVudiIsInN0YXR1c19mb3VuZCI6IuW3suaJvuWIsCIsInN0YXR1c19hdXRvIjoi5bCH6Ieq5YuV5LiL6LyJIiwic3RhdHVzX25vbmUiOiLlsJrmnKrlronoo50iLCJzdGF0dXNfdXBncmFkZSI6IuW3suWuieijne+8iOS/neeVmeizh+aWme+8iSIsImJ0bl9pbnN0YWxsIjoi5LiA6Y215a6J6KOd77yI5o6o6Jam77yJIiwiYnRuX2Fkdl9zaG93Ijoi6YCy6ZqO6Kit5a6a77yI5bCI5qWt77yJICArIiwiYnRuX2Fkdl9oaWRlIjoi6YCy6ZqO6Kit5a6a77yI5bCI5qWt77yJICAtIiwiYnRuX2xvZ19zaG93Ijoi6aGv56S65Y2z5pmC5pel6KqMICArIiwiYnRuX2xvZ19oaWRlIjoi6Zqx6JeP5Y2z5pmC5pel6KqMICAtIiwibGJsX2RpciI6IuWuieijneizh+aWmeWkvu+8miIsImJ0bl9icm93c2UiOiLngI/opr0uLi4iLCJjaGtfY2xpIjoi5YOF5a6J6KOd5ZG95Luk5YiX5bel5YW377yIQ0xJ77yM5LiN5ZCr5qGM6Z2i5LuL6Z2i77yJIiwiY2hrX3Nob3J0Y3V0Ijoi5bu656uL5qGM6Z2i6IiH6ZaL5aeL5Yqf6IO96KGo5o235b6R77yI54Sh6buR56qX77yJIiwiY2hrX3BhdGgiOiLlsIcgbGFiZW52IOaMh+S7pOWKoOWFpeS9v+eUqOiAhSBQQVRIIiwibGJsX3ZlciI6IuaMh+WumueJiOacrO+8iOmBuOWhq++8ie+8miIsImxibF93aGVlbCI6IuacrOWcsCB3aGVlbCDmqpTvvIjpgbjloavvvInvvJoiLCJidG5fd2hlZWwiOiLpgbjmk4fmqpTmoYguLi4iLCJpbnN0YWxsaW5nIjoi5q2j5Zyo5a6J6KOdIExhYkVudu+8jOiri+eojeWAmS4uLiIsImRvbmVfb2siOiLlronoo53lrozmiJDvvIFMYWJFbnYg5bey5Y+v56uL5Y2z5L2/55So44CCIiwiZG9uZV9mYWlsIjoi5a6J6KOd5aSx5pWX77yM6KuL5bGV6ZaL5Y2z5pmC5pel6KqM5qqi5p+l5Y6f5Zug44CCIiwiY2hrX2xhdW5jaCI6Iueri+WNs+WVn+WLlSBMYWJFbnYiLCJidG5fZmluaXNoIjoi5a6M5oiQIiwiYnRuX2Nsb3NlIjoi6Zec6ZaJIiwicGlja19kaXIiOiLoq4vpgbjmk4fopoHlronoo50gTGFiRW52IOeahOS4iuWxpOizh+aWmeWkviIsInBpY2tfd2hlZWwiOiLoq4vpgbjmk4cgTGFiRW52IHdoZWVsIOaqlOahiCJ9LCJ6aC1DTiI6eyJsYW5nX25hbWUiOiLnroDkvZPkuK3mlociLCJ0aXRsZSI6IkxhYkVudiDlronoo4XlkJHlr7wiLCJoZWFkaW5nIjoi5qyi6L+O5L2/55SoIExhYkVudiIsImludHJvIjoiTGFiRW52IOS8muWcqOeLrOeri+malOemu+eahOiZmuaLn+eOr+Wig+S4reeuoeeQhuWunumqjOWupCBQeXRob24g5b6u56iL5bqP77yM5peg6ZyA566h55CG5ZGY5p2D6ZmQ77yM5Lmf5LiN5Lya5L+u5pS557O757uf5YWo5bGAIFBBVEjjgIIiLCJzdGF0dXNfY2hlY2tpbmciOiLmraPlnKjmo4Dmn6Xns7vnu5/njq/looMuLi4iLCJzdGF0dXNfcmVhZHkiOiLlt7Llh4blpIflsLHnu6rvvIznvLrlsJHnmoTlt6XlhbflsIblnKjlronoo4Xml7boh6rliqjkuIvovb3jgIIiLCJzdGF0dXNfdXYiOiJ1diDlvJXmk44iLCJzdGF0dXNfcHkiOiJQeXRob24gMy4xMisiLCJzdGF0dXNfZXhpc3RpbmciOiLlt7LmnIkgTGFiRW52Iiwic3RhdHVzX2ZvdW5kIjoi5bey5om+5YiwIiwic3RhdHVzX2F1dG8iOiLlsIboh6rliqjkuIvovb0iLCJzdGF0dXNfbm9uZSI6IuWwmuacquWuieijhSIsInN0YXR1c191cGdyYWRlIjoi5bey5a6J6KOF77yI5L+d55WZ5pWw5o2u77yJIiwiYnRuX2luc3RhbGwiOiLkuIDplK7lronoo4XvvIjmjqjojZDvvIkiLCJidG5fYWR2X3Nob3ciOiLpq5jnuqforr7nva7vvIjkuJPkuJrvvIkgICsiLCJidG5fYWR2X2hpZGUiOiLpq5jnuqforr7nva7vvIjkuJPkuJrvvIkgIC0iLCJidG5fbG9nX3Nob3ciOiLmmL7npLrlrp7ml7bml6Xlv5cgICsiLCJidG5fbG9nX2hpZGUiOiLpmpDol4/lrp7ml7bml6Xlv5cgIC0iLCJsYmxfZGlyIjoi5a6J6KOF5paH5Lu25aS577yaIiwiYnRuX2Jyb3dzZSI6Iua1j+iniC4uLiIsImNoa19jbGkiOiLku4Xlronoo4Xlkb3ku6TooYzlt6XlhbfvvIhDTEnvvIzkuI3lkKvmoYzpnaLnlYzpnaLvvIkiLCJjaGtfc2hvcnRjdXQiOiLliJvlu7rmoYzpnaLkuI7lvIDlp4voj5zljZXlv6vmjbfmlrnlvI/vvIjml6Dpu5HnqpfvvIkiLCJjaGtfcGF0aCI6IuWwhiBsYWJlbnYg5ZG95Luk5Yqg5YWl55So5oi3IFBBVEgiLCJsYmxfdmVyIjoi5oyH5a6a54mI5pys77yI5Y+v6YCJ77yJ77yaIiwibGJsX3doZWVsIjoi5pys5ZywIHdoZWVsIOaWh+S7tu+8iOWPr+mAie+8ie+8miIsImJ0bl93aGVlbCI6IumAieaLqeaWh+S7ti4uLiIsImluc3RhbGxpbmciOiLmraPlnKjlronoo4UgTGFiRW5277yM6K+356iN5YCZLi4uIiwiZG9uZV9vayI6IuWuieijheWujOaIkO+8gUxhYkVudiDlt7Llj6/nq4vljbPkvb/nlKjjgIIiLCJkb25lX2ZhaWwiOiLlronoo4XlpLHotKXvvIzor7flsZXlvIDlrp7ml7bml6Xlv5fmn6XnnIvor6bmg4XjgIIiLCJjaGtfbGF1bmNoIjoi56uL5Y2z5ZCv5YqoIExhYkVudiIsImJ0bl9maW5pc2giOiLlrozmiJAiLCJidG5fY2xvc2UiOiLlhbPpl60iLCJwaWNrX2RpciI6Iuivt+mAieaLqeimgeWuieijhSBMYWJFbnYg55qE5LiK57qn5paH5Lu25aS5IiwicGlja193aGVlbCI6Iuivt+mAieaLqSBMYWJFbnYgd2hlZWwg5paH5Lu2In0sImphIjp7ImxhbmdfbmFtZSI6IuaXpeacrOiqniIsInRpdGxlIjoiTGFiRW52IOOCu+ODg+ODiOOCouODg+ODlyIsImhlYWRpbmciOiJMYWJFbnYg44G444KI44GG44GT44GdIiwiaW50cm8iOiJMYWJFbnYg44Gv44K344K544OG44OgIFBBVEgg44KS5aSJ5pu044Gb44Ga566h55CG6ICF5qip6ZmQ44KC5LiN6KaB44Gn44CB5YiG6Zui44GV44KM44GfIFB5dGhvbiDnkrDlooPjgajjg6njg5znlKjjg57jgqTjgq/jg63jgqLjg5fjg6rjgpLnrqHnkIbjgZfjgb7jgZnjgIIiLCJzdGF0dXNfY2hlY2tpbmciOiLjgrfjgrnjg4bjg6DnkrDlooPjgpLnorroqo3jgZfjgabjgYTjgb7jgZkuLi4iLCJzdGF0dXNfcmVhZHkiOiLjgqTjg7Pjgrnjg4jjg7zjg6vjga7mupblgpnjgYzjgafjgY3jgb7jgZfjgZ/jgILkuI3otrPjg4Tjg7zjg6vjga/oh6rli5Xlj5blvpfjgZXjgozjgb7jgZnjgIIiLCJzdGF0dXNfdXYiOiJ1diDjgqjjg7Pjgrjjg7MiLCJzdGF0dXNfcHkiOiJQeXRob24gMy4xMisiLCJzdGF0dXNfZXhpc3RpbmciOiLml6LlrZjjga4gTGFiRW52Iiwic3RhdHVzX2ZvdW5kIjoi5qSc5Ye65riI44G/Iiwic3RhdHVzX2F1dG8iOiLoh6rli5Xlj5blvpciLCJzdGF0dXNfbm9uZSI6IuacquOCpOODs+OCueODiOODvOODqyIsInN0YXR1c191cGdyYWRlIjoi5bCO5YWl5riI44G/77yI44OH44O844K/5L+d5oyB77yJIiwiYnRuX2luc3RhbGwiOiLjg6/jg7Pjgq/jg6rjg4Pjgq/jgqTjg7Pjgrnjg4jjg7zjg6vvvIjmjqjlpajvvIkiLCJidG5fYWR2X3Nob3ciOiLoqbPntLDoqK3lrprvvIjjg5fjg63vvIkgICsiLCJidG5fYWR2X2hpZGUiOiLoqbPntLDoqK3lrprvvIjjg5fjg63vvIkgIC0iLCJidG5fbG9nX3Nob3ciOiLjg63jgrDjgpLooajnpLogICsiLCJidG5fbG9nX2hpZGUiOiLjg63jgrDjgpLpmqDjgZkgIC0iLCJsYmxfZGlyIjoi44Kk44Oz44K544OI44O844Or5YWI77yaIiwiYnRuX2Jyb3dzZSI6IuWPgueFpy4uLiIsImNoa19jbGkiOiJDTEkg44Gu44G/77yI44OH44K544Kv44OI44OD44OXIEdVSSDjgarjgZfvvIkiLCJjaGtfc2hvcnRjdXQiOiLjg4fjgrnjgq/jg4jjg4Pjg5fjgajjgrnjgr/jg7zjg4jjg6Hjg4vjg6Xjg7zjgavkvZzmiJDvvIjjgrPjg7Pjgr3jg7zjg6vjgarjgZfvvIkiLCJjaGtfcGF0aCI6IuODpuODvOOCtuODvCBQQVRIIOOBqyBsYWJlbnYg44Kz44Oe44Oz44OJ44KS6L+95YqgIiwibGJsX3ZlciI6IuODkOODvOOCuOODp+ODs+aMh+Wumu+8iOS7u+aEj++8ie+8miIsImxibF93aGVlbCI6IuODreODvOOCq+ODqyB3aGVlbO+8iOS7u+aEj++8ie+8miIsImJ0bl93aGVlbCI6IumBuOaKni4uLiIsImluc3RhbGxpbmciOiJMYWJFbnYg44KS44Kk44Oz44K544OI44O844Or44GX44Gm44GE44G+44GZLi4uIiwiZG9uZV9vayI6IuOCpOODs+OCueODiOODvOODq+OBjOWujOS6huOBl+OBvuOBl+OBn+OAgkxhYkVudiDjgpLliKnnlKjjgafjgY3jgb7jgZnjgIIiLCJkb25lX2ZhaWwiOiLjgqTjg7Pjgrnjg4jjg7zjg6vjgavlpLHmlZfjgZfjgb7jgZfjgZ/jgILjg63jgrDjgpLlsZXplovjgZfjgabnorroqo3jgZfjgabjgY/jgaDjgZXjgYTjgIIiLCJjaGtfbGF1bmNoIjoi5LuK44GZ44GQIExhYkVudiDjgpLotbfli5UiLCJidG5fZmluaXNoIjoi5a6M5LqGIiwiYnRuX2Nsb3NlIjoi6ZaJ44GY44KLIiwicGlja19kaXIiOiJMYWJFbnYg44KS44Kk44Oz44K544OI44O844Or44GZ44KL6Kaq44OV44Kp44Or44OA44KS6YG45oqe44GX44Gm44GP44Gg44GV44GEIiwicGlja193aGVlbCI6IkxhYkVudiDjga4gd2hlZWwg44OV44Kh44Kk44Or44KS6YG45oqe44GX44Gm44GP44Gg44GV44GEIn0sImtvIjp7ImxhbmdfbmFtZSI6Iu2VnOq1reyWtCIsInRpdGxlIjoiTGFiRW52IOyEpOy5mCDrp4jrspXsgqwiLCJoZWFkaW5nIjoiTGFiRW527JeQIOyYpOyLoCDqsoPsnYQg7ZmY7JiB7ZWp64uI64ukIiwiaW50cm8iOiJMYWJFbnbripQg7Iuc7Iqk7YWcIFBBVEgg67OA6rK97J2064KYIOq0gOumrOyekCDqtoztlZwg7JeG7J20IOqyqeumrOuQnCBQeXRob24g7ZmY6rK96rO8IOyLpO2XmOyLpCDrp4jsnbTtgazroZwg7JWx7J2EIOq0gOumrO2VqeuLiOuLpC4iLCJzdGF0dXNfY2hlY2tpbmciOiLsi5zsiqTthZwg7ZmY6rK9IO2ZleyduCDspJEuLi4iLCJzdGF0dXNfcmVhZHkiOiLshKTsuZjtlaAg7KSA67mE6rCAIOuQmOyXiOyKteuLiOuLpC4g7ZWE7JqU7ZWcIOuPhOq1rOuKlCDsnpDrj5nsnLzroZwg64uk7Jq066Gc65Oc65Cp64uI64ukLiIsInN0YXR1c191diI6InV2IOyXlOynhCIsInN0YXR1c19weSI6IlB5dGhvbiAzLjEyKyIsInN0YXR1c19leGlzdGluZyI6Iuq4sOyhtCBMYWJFbnYiLCJzdGF0dXNfZm91bmQiOiLtmZXsnbjrkKgiLCJzdGF0dXNfYXV0byI6IuyekOuPmSDri6TsmrTroZzrk5wiLCJzdGF0dXNfbm9uZSI6IuuvuOyEpOy5mCIsInN0YXR1c191cGdyYWRlIjoi7ISk7LmY65CoICjrjbDsnbTthLAg7Jyg7KeAKSIsImJ0bl9pbnN0YWxsIjoi7JuQ7YG066atIOyEpOy5mCAo6raM7J6lKSIsImJ0bl9hZHZfc2hvdyI6IuqzoOq4iSDshKTsoJUgKOyghOusuOqwgCkgICsiLCJidG5fYWR2X2hpZGUiOiLqs6DquIkg7ISk7KCVICjsoITrrLjqsIApICAtIiwiYnRuX2xvZ19zaG93Ijoi7Iuk7Iuc6rCEIOuhnOq3uCDrs7TquLAgICsiLCJidG5fbG9nX2hpZGUiOiLsi6Tsi5zqsIQg66Gc6re4IOyIqOq4sOq4sCAgLSIsImxibF9kaXIiOiLshKTsuZgg7Y+0642UOiIsImJ0bl9icm93c2UiOiLssL7slYTrs7TquLAuLi4iLCJjaGtfY2xpIjoiQ0xJIOyghOyaqSAo642w7Iqk7YGs7YaxIEdVSSDsoJzsmbgpIiwiY2hrX3Nob3J0Y3V0Ijoi67CU7YOVIO2ZlOuptCDrsI8g7Iuc7J6RIOuplOuJtCDrsJTroZwg6rCA6riwIOunjOuTpOq4sCAo7L2Y7IaUIOywvSDsl4bsnYwpIiwiY2hrX3BhdGgiOiLsgqzsmqnsnpAgUEFUSOyXkCBsYWJlbnYg66qF66C5IOy2lOqwgCIsImxibF92ZXIiOiLrsoTsoIQg6rOg7KCVICjshKDtg50pOiIsImxibF93aGVlbCI6IuuhnOy7rCB3aGVlbCAo7ISg7YOdKToiLCJidG5fd2hlZWwiOiLshKDtg50uLi4iLCJpbnN0YWxsaW5nIjoiTGFiRW52IOyEpOy5mCDspJHsnoXri4jri6QuIOyeoOyLnOunjCDquLDri6TrpqzshLjsmpQuLi4iLCJkb25lX29rIjoi7ISk7LmY6rCAIOyZhOujjOuQmOyXiOyKteuLiOuLpCEgTGFiRW5266W8IOyCrOyaqe2VoCDsiJgg7J6I7Iq164uI64ukLiIsImRvbmVfZmFpbCI6IuyEpOy5mOyXkCDsi6TtjKjtlojsirXri4jri6QuIOyLpOyLnOqwhCDroZzqt7jrpbwg7Y687LOQIO2ZleyduO2VmOyEuOyalC4iLCJjaGtfbGF1bmNoIjoi7KeA6riIIExhYkVudiDsi6TtlokiLCJidG5fZmluaXNoIjoi7JmE66OMIiwiYnRuX2Nsb3NlIjoi64ur6riwIiwicGlja19kaXIiOiJMYWJFbnbrpbwg7ISk7LmY7ZWgIOyDgeychCDtj7TrjZTrpbwg7ISg7YOd7ZWY7IS47JqUIiwicGlja193aGVlbCI6IkxhYkVudiB3aGVlbCDtjIzsnbzsnYQg7ISg7YOd7ZWY7IS47JqUIn0sImRlIjp7ImxhbmdfbmFtZSI6IkRldXRzY2giLCJ0aXRsZSI6IkxhYkVudi1TZXR1cCIsImhlYWRpbmciOiJXaWxsa29tbWVuIGJlaSBMYWJFbnYiLCJpbnRybyI6IkxhYkVudiB2ZXJ3YWx0ZXQgaXNvbGllcnRlIFB5dGhvbi1VbWdlYnVuZ2VuIHVuZCBMYWJvci1NaWtyby1BcHBzIG9obmUgQWRtaW5yZWNodGUgdW5kIG9obmUgw4RuZGVydW5nIGRlcyBTeXN0ZW0tUEFUSC4iLCJzdGF0dXNfY2hlY2tpbmciOiJTeXN0ZW11bWdlYnVuZyB3aXJkIGdlcHLDvGZ0Li4uIiwic3RhdHVzX3JlYWR5IjoiQmVyZWl0IHp1ciBJbnN0YWxsYXRpb24uIEZlaGxlbmRlIFdlcmt6ZXVnZSB3ZXJkZW4gYXV0b21hdGlzY2ggZ2VsYWRlbi4iLCJzdGF0dXNfdXYiOiJ1di1FbmdpbmUiLCJzdGF0dXNfcHkiOiJQeXRob24gMy4xMisiLCJzdGF0dXNfZXhpc3RpbmciOiJWb3JoYW5kZW5lcyBMYWJFbnYiLCJzdGF0dXNfZm91bmQiOiJHZWZ1bmRlbiIsInN0YXR1c19hdXRvIjoiV2lyZCBnZWxhZGVuIiwic3RhdHVzX25vbmUiOiJOaWNodCBpbnN0YWxsaWVydCIsInN0YXR1c191cGdyYWRlIjoiSW5zdGFsbGllcnQgKERhdGVuIGJsZWliZW4pIiwiYnRuX2luc3RhbGwiOiJFaW4tS2xpY2stSW5zdGFsbGF0aW9uIChFbXBmb2hsZW4pIiwiYnRuX2Fkdl9zaG93IjoiRXJ3ZWl0ZXJ0ZSBFaW5zdGVsbHVuZ2VuIChQcm8pICArIiwiYnRuX2Fkdl9oaWRlIjoiRXJ3ZWl0ZXJ0ZSBFaW5zdGVsbHVuZ2VuIChQcm8pICAtIiwiYnRuX2xvZ19zaG93IjoiTGl2ZS1Qcm90b2tvbGwgemVpZ2VuICArIiwiYnRuX2xvZ19oaWRlIjoiTGl2ZS1Qcm90b2tvbGwgYXVzYmxlbmRlbiAgLSIsImxibF9kaXIiOiJJbnN0YWxsYXRpb25zb3JkbmVyOiIsImJ0bl9icm93c2UiOiJEdXJjaHN1Y2hlbi4uLiIsImNoa19jbGkiOiJOdXIgQ0xJIChvaG5lIERlc2t0b3AtR1VJKSIsImNoa19zaG9ydGN1dCI6IkRlc2t0b3AtIHVuZCBTdGFydG1lbsO8LVZlcmtuw7xwZnVuZ2VuIGVyc3RlbGxlbiAob2huZSBLb25zb2xlKSIsImNoa19wYXRoIjoibGFiZW52IHp1bSBCZW51dHplci1QQVRIIGhpbnp1ZsO8Z2VuIiwibGJsX3ZlciI6IlZlcnNpb24gZmVzdGxlZ2VuIChvcHRpb25hbCk6IiwibGJsX3doZWVsIjoiTG9rYWxlcyBXaGVlbCAob3B0aW9uYWwpOiIsImJ0bl93aGVlbCI6IlfDpGhsZW4uLi4iLCJpbnN0YWxsaW5nIjoiTGFiRW52IHdpcmQgaW5zdGFsbGllcnQsIGJpdHRlIHdhcnRlbi4uLiIsImRvbmVfb2siOiJJbnN0YWxsYXRpb24gYWJnZXNjaGxvc3NlbiEgTGFiRW52IGlzdCBlaW5zYXR6YmVyZWl0LiIsImRvbmVfZmFpbCI6Ikluc3RhbGxhdGlvbiBmZWhsZ2VzY2hsYWdlbi4gw5ZmZm5lbiBTaWUgZGFzIFByb3Rva29sbCBmw7xyIERldGFpbHMuIiwiY2hrX2xhdW5jaCI6IkxhYkVudiBqZXR6dCBzdGFydGVuIiwiYnRuX2ZpbmlzaCI6IkZlcnRpZyIsImJ0bl9jbG9zZSI6IlNjaGxpZcOfZW4iLCJwaWNrX2RpciI6IsOcYmVyZ2VvcmRuZXRlbiBPcmRuZXIgZsO8ciBMYWJFbnYgd8OkaGxlbiIsInBpY2tfd2hlZWwiOiJMYWJFbnYtV2hlZWwtRGF0ZWkgd8OkaGxlbiJ9LCJmciI6eyJsYW5nX25hbWUiOiJGcmFuw6dhaXMiLCJ0aXRsZSI6Ikluc3RhbGxhdGlvbiBkZSBMYWJFbnYiLCJoZWFkaW5nIjoiQmllbnZlbnVlIGRhbnMgTGFiRW52IiwiaW50cm8iOiJMYWJFbnYgZ8OocmUgZGVzIGVudmlyb25uZW1lbnRzIFB5dGhvbiBpc29sw6lzIGV0IGRlcyBtaWNyby1hcHBzIHNhbnMgbW9kaWZpZXIgbGUgUEFUSCBzeXN0w6htZSBuaSBleGlnZXIgZGUgZHJvaXRzIGFkbWluLiIsInN0YXR1c19jaGVja2luZyI6IlbDqXJpZmljYXRpb24gZGUgbCdlbnZpcm9ubmVtZW50Li4uIiwic3RhdHVzX3JlYWR5IjoiUHLDqnQgw6AgaW5zdGFsbGVyLiBMZXMgb3V0aWxzIG1hbnF1YW50cyBzZXJvbnQgdMOpbMOpY2hhcmfDqXMgYXV0b21hdGlxdWVtZW50LiIsInN0YXR1c191diI6Ik1vdGV1ciB1diIsInN0YXR1c19weSI6IlB5dGhvbiAzLjEyKyIsInN0YXR1c19leGlzdGluZyI6IkxhYkVudiBleGlzdGFudCIsInN0YXR1c19mb3VuZCI6IkTDqXRlY3TDqSIsInN0YXR1c19hdXRvIjoiVMOpbMOpY2hhcmdlbWVudCBhdXRvIiwic3RhdHVzX25vbmUiOiJOb24gaW5zdGFsbMOpIiwic3RhdHVzX3VwZ3JhZGUiOiJJbnN0YWxsw6kgKGRvbm7DqWVzIGdhcmTDqWVzKSIsImJ0bl9pbnN0YWxsIjoiSW5zdGFsbGF0aW9uIGVuIHVuIGNsaWMgKFJlY29tbWFuZMOpKSIsImJ0bl9hZHZfc2hvdyI6IlBhcmFtw6h0cmVzIGF2YW5jw6lzIChQcm8pICArIiwiYnRuX2Fkdl9oaWRlIjoiUGFyYW3DqHRyZXMgYXZhbmPDqXMgKFBybykgIC0iLCJidG5fbG9nX3Nob3ciOiJBZmZpY2hlciBsZSBqb3VybmFsICArIiwiYnRuX2xvZ19oaWRlIjoiTWFzcXVlciBsZSBqb3VybmFsICAtIiwibGJsX2RpciI6IkRvc3NpZXIgZCdpbnN0YWxsYXRpb24gOiIsImJ0bl9icm93c2UiOiJQYXJjb3VyaXIuLi4iLCJjaGtfY2xpIjoiQ0xJIHVuaXF1ZW1lbnQgKHNhbnMgaW50ZXJmYWNlIGdyYXBoaXF1ZSkiLCJjaGtfc2hvcnRjdXQiOiJDcsOpZXIgbGVzIHJhY2NvdXJjaXMgQnVyZWF1IGV0IG1lbnUgRMOpbWFycmVyIChzYW5zIGNvbnNvbGUpIiwiY2hrX3BhdGgiOiJBam91dGVyIGxhYmVudiBhdSBQQVRIIHV0aWxpc2F0ZXVyIiwibGJsX3ZlciI6IlZlcnNpb24gKG9wdGlvbm5lbCkgOiIsImxibF93aGVlbCI6IldoZWVsIGxvY2FsIChvcHRpb25uZWwpIDoiLCJidG5fd2hlZWwiOiJDaG9pc2lyLi4uIiwiaW5zdGFsbGluZyI6Ikluc3RhbGxhdGlvbiBkZSBMYWJFbnYgZW4gY291cnMuLi4iLCJkb25lX29rIjoiSW5zdGFsbGF0aW9uIHRlcm1pbsOpZSAhIExhYkVudiBlc3QgcHLDqnQgw6AgbCdlbXBsb2kuIiwiZG9uZV9mYWlsIjoiw4ljaGVjIGRlIGwnaW5zdGFsbGF0aW9uLiBEw6l2ZWxvcHBleiBsZSBqb3VybmFsIHBvdXIgcGx1cyBkZSBkw6l0YWlscy4iLCJjaGtfbGF1bmNoIjoiTGFuY2VyIExhYkVudiBtYWludGVuYW50IiwiYnRuX2ZpbmlzaCI6IlRlcm1pbmVyIiwiYnRuX2Nsb3NlIjoiRmVybWVyIiwicGlja19kaXIiOiJTw6lsZWN0aW9ubmV6IGxlIGRvc3NpZXIgcGFyZW50IHBvdXIgTGFiRW52IiwicGlja193aGVlbCI6IlPDqWxlY3Rpb25uZXogbGUgZmljaGllciB3aGVlbCBMYWJFbnYifX0='
 ::WIZ::$all = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
-::WIZ::$T = $all.$langKey
+::WIZ::$script:langOrder = @('en','zh-TW','zh-CN','ja','ko','de','fr')
+::WIZ::function Resolve-InitLang([string]$Override) {
+::WIZ::  if ($Override -and ($script:langOrder -contains $Override)) { return $Override }
+::WIZ::  $c = [Globalization.CultureInfo]::CurrentUICulture.Name
+::WIZ::  if ($c -match '^(zh-TW|zh-HK|zh-MO)' -or $c -match '-Hant') { return 'zh-TW' }
+::WIZ::  if ($c -match '^(zh-CN|zh-SG)' -or $c -match '-Hans' -or $c -like 'zh*') { return 'zh-CN' }
+::WIZ::  if ($c -like 'ja*') { return 'ja' }
+::WIZ::  if ($c -like 'ko*') { return 'ko' }
+::WIZ::  if ($c -like 'de*') { return 'de' }
+::WIZ::  if ($c -like 'fr*') { return 'fr' }
+::WIZ::  return 'en'
+::WIZ::}
+::WIZ::$script:langKey = Resolve-InitLang $Lang
+::WIZ::$script:T = $all.$($script:langKey)
+::WIZ::$script:state = 'ready'
 ::WIZ::$defaultDir = Join-Path $env:LOCALAPPDATA 'LabEnv'
 ::WIZ::$script:proc = $null
 ::WIZ::$script:logFile = $null
@@ -283,7 +302,6 @@ exit /b 0
 ::WIZ::$script:finished = $false
 ::WIZ::$script:succeeded = $false
 ::WIZ::$form = New-Object System.Windows.Forms.Form
-::WIZ::$form.Text = $T.title
 ::WIZ::$form.StartPosition = 'CenterScreen'
 ::WIZ::$form.FormBorderStyle = 'FixedDialog'
 ::WIZ::$form.MaximizeBox = $false
@@ -292,65 +310,101 @@ exit /b 0
 ::WIZ::$form.ClientSize = New-Object System.Drawing.Size(560, 320)
 ::WIZ::$titleFont = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
 ::WIZ::$lblTitle = New-Object System.Windows.Forms.Label
-::WIZ::$lblTitle.Text = $T.heading; $lblTitle.Font = $titleFont
-::WIZ::$lblTitle.SetBounds(22, 18, 516, 30)
+::WIZ::$lblTitle.Font = $titleFont
+::WIZ::$lblTitle.SetBounds(22, 18, 372, 30)
+::WIZ::$cmbLang = New-Object System.Windows.Forms.ComboBox
+::WIZ::$cmbLang.DropDownStyle = 'DropDownList'
+::WIZ::$cmbLang.SetBounds(404, 20, 134, 26)
+::WIZ::foreach ($code in $script:langOrder) { [void]$cmbLang.Items.Add($all.$code.lang_name) }
+::WIZ::$cmbLang.SelectedIndex = [array]::IndexOf($script:langOrder, $script:langKey)
 ::WIZ::$lblIntro = New-Object System.Windows.Forms.Label
-::WIZ::$lblIntro.Text = $T.intro; $lblIntro.SetBounds(22, 52, 516, 40)
+::WIZ::$lblIntro.SetBounds(22, 52, 516, 40)
 ::WIZ::$haveUv = $null -ne (Get-Command uv -ErrorAction SilentlyContinue)
 ::WIZ::$havePy = $null -ne (Get-Command py -ErrorAction SilentlyContinue)
 ::WIZ::$haveLe = Test-Path (Join-Path $defaultDir 'manager_active_slot.json')
-::WIZ::$uvText = if ($haveUv) { $T.status_found } else { $T.status_auto }
-::WIZ::$pyText = if ($havePy) { $T.status_found } else { $T.status_auto }
-::WIZ::$leText = if ($haveLe) { $T.status_upgrade } else { $T.status_none }
 ::WIZ::$lblInv = New-Object System.Windows.Forms.Label
-::WIZ::$lblInv.Text = ($T.status_uv + ': ' + $uvText + '   |   ' + $T.status_py + ': ' + $pyText + '   |   ' + $T.status_existing + ': ' + $leText)
 ::WIZ::$lblInv.SetBounds(22, 100, 516, 22)
 ::WIZ::$lblInv.ForeColor = [System.Drawing.Color]::DimGray
 ::WIZ::$lblStatus = New-Object System.Windows.Forms.Label
-::WIZ::$lblStatus.Text = $T.status_ready; $lblStatus.SetBounds(22, 134, 516, 24)
+::WIZ::$lblStatus.SetBounds(22, 134, 516, 24)
 ::WIZ::$prog = New-Object System.Windows.Forms.ProgressBar
 ::WIZ::$prog.SetBounds(22, 162, 516, 18); $prog.Style = 'Blocks'; $prog.Value = 0
 ::WIZ::$btnInstall = New-Object System.Windows.Forms.Button
-::WIZ::$btnInstall.Text = $T.btn_install; $btnInstall.SetBounds(22, 194, 516, 44)
+::WIZ::$btnInstall.SetBounds(22, 194, 516, 44)
 ::WIZ::$btnInstall.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
 ::WIZ::$chkLaunch = New-Object System.Windows.Forms.CheckBox
-::WIZ::$chkLaunch.Text = $T.chk_launch; $chkLaunch.Checked = $true; $chkLaunch.Visible = $false
+::WIZ::$chkLaunch.Checked = $true; $chkLaunch.Visible = $false
 ::WIZ::$chkLaunch.SetBounds(22, 246, 320, 24)
 ::WIZ::$btnAdv = New-Object System.Windows.Forms.Button
-::WIZ::$btnAdv.Text = $T.btn_adv_show; $btnAdv.SetBounds(22, 276, 210, 28)
+::WIZ::$btnAdv.SetBounds(22, 276, 210, 28)
 ::WIZ::$btnLog = New-Object System.Windows.Forms.Button
-::WIZ::$btnLog.Text = $T.btn_log_show; $btnLog.SetBounds(242, 276, 160, 28)
+::WIZ::$btnLog.SetBounds(242, 276, 160, 28)
 ::WIZ::$btnFinish = New-Object System.Windows.Forms.Button
-::WIZ::$btnFinish.Text = $T.btn_close; $btnFinish.SetBounds(428, 276, 110, 28)
+::WIZ::$btnFinish.SetBounds(428, 276, 110, 28)
 ::WIZ::$pnlAdv = New-Object System.Windows.Forms.Panel
 ::WIZ::$pnlAdv.SetBounds(22, 316, 516, 166); $pnlAdv.Visible = $false; $pnlAdv.BorderStyle = 'FixedSingle'
-::WIZ::$lblDir = New-Object System.Windows.Forms.Label; $lblDir.Text = $T.lbl_dir; $lblDir.SetBounds(10, 12, 130, 22)
+::WIZ::$lblDir = New-Object System.Windows.Forms.Label; $lblDir.SetBounds(10, 12, 130, 22)
 ::WIZ::$txtDir = New-Object System.Windows.Forms.TextBox; $txtDir.Text = $defaultDir; $txtDir.SetBounds(142, 10, 276, 24)
-::WIZ::$btnDir = New-Object System.Windows.Forms.Button; $btnDir.Text = $T.btn_browse; $btnDir.SetBounds(424, 9, 80, 25)
-::WIZ::$chkCli = New-Object System.Windows.Forms.CheckBox; $chkCli.Text = $T.chk_cli; $chkCli.SetBounds(12, 42, 480, 22)
-::WIZ::$chkShortcut = New-Object System.Windows.Forms.CheckBox; $chkShortcut.Text = $T.chk_shortcut; $chkShortcut.Checked = $true; $chkShortcut.SetBounds(12, 66, 480, 22)
-::WIZ::$chkPath = New-Object System.Windows.Forms.CheckBox; $chkPath.Text = $T.chk_path; $chkPath.Checked = $true; $chkPath.SetBounds(12, 90, 480, 22)
-::WIZ::$lblVer = New-Object System.Windows.Forms.Label; $lblVer.Text = $T.lbl_ver; $lblVer.SetBounds(10, 118, 130, 22)
+::WIZ::$btnDir = New-Object System.Windows.Forms.Button; $btnDir.SetBounds(424, 9, 80, 25)
+::WIZ::$chkCli = New-Object System.Windows.Forms.CheckBox; $chkCli.SetBounds(12, 42, 480, 22)
+::WIZ::$chkShortcut = New-Object System.Windows.Forms.CheckBox; $chkShortcut.Checked = $true; $chkShortcut.SetBounds(12, 66, 480, 22)
+::WIZ::$chkPath = New-Object System.Windows.Forms.CheckBox; $chkPath.Checked = $true; $chkPath.SetBounds(12, 90, 480, 22)
+::WIZ::$lblVer = New-Object System.Windows.Forms.Label; $lblVer.SetBounds(10, 118, 130, 22)
 ::WIZ::$txtVer = New-Object System.Windows.Forms.TextBox; $txtVer.SetBounds(142, 115, 110, 24)
-::WIZ::$lblWhl = New-Object System.Windows.Forms.Label; $lblWhl.Text = $T.lbl_wheel; $lblWhl.SetBounds(10, 142, 130, 20)
+::WIZ::$lblWhl = New-Object System.Windows.Forms.Label; $lblWhl.SetBounds(10, 142, 130, 20)
 ::WIZ::$txtWhl = New-Object System.Windows.Forms.TextBox; $txtWhl.SetBounds(142, 139, 276, 22)
-::WIZ::$btnWhl = New-Object System.Windows.Forms.Button; $btnWhl.Text = $T.btn_wheel; $btnWhl.SetBounds(424, 138, 80, 24)
+::WIZ::$btnWhl = New-Object System.Windows.Forms.Button; $btnWhl.SetBounds(424, 138, 80, 24)
 ::WIZ::$pnlAdv.Controls.AddRange(@($lblDir,$txtDir,$btnDir,$chkCli,$chkShortcut,$chkPath,$lblVer,$txtVer,$lblWhl,$txtWhl,$btnWhl))
 ::WIZ::$txtLog = New-Object System.Windows.Forms.TextBox
 ::WIZ::$txtLog.Multiline = $true; $txtLog.ReadOnly = $true; $txtLog.ScrollBars = 'Vertical'
 ::WIZ::$txtLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
 ::WIZ::$txtLog.Visible = $false
-::WIZ::$form.Controls.AddRange(@($lblTitle,$lblIntro,$lblInv,$lblStatus,$prog,$btnInstall,$chkLaunch,$btnAdv,$btnLog,$btnFinish,$pnlAdv,$txtLog))
+::WIZ::$form.Controls.AddRange(@($lblTitle,$cmbLang,$lblIntro,$lblInv,$lblStatus,$prog,$btnInstall,$chkLaunch,$btnAdv,$btnLog,$btnFinish,$pnlAdv,$txtLog))
+::WIZ::function Apply-Language {
+::WIZ::  $t = $script:T
+::WIZ::  $form.Text = $t.title
+::WIZ::  $lblTitle.Text = $t.heading
+::WIZ::  $lblIntro.Text = $t.intro
+::WIZ::  $uvText = if ($haveUv) { $t.status_found } else { $t.status_auto }
+::WIZ::  $pyText = if ($havePy) { $t.status_found } else { $t.status_auto }
+::WIZ::  $leText = if ($haveLe) { $t.status_upgrade } else { $t.status_none }
+::WIZ::  $lblInv.Text = ($t.status_uv + ': ' + $uvText + '   |   ' + $t.status_py + ': ' + $pyText + '   |   ' + $t.status_existing + ': ' + $leText)
+::WIZ::  if ($script:state -eq 'installing') { $lblStatus.Text = $t.installing }
+::WIZ::  elseif ($script:state -eq 'ok') { $lblStatus.Text = $t.done_ok }
+::WIZ::  elseif ($script:state -eq 'fail') { $lblStatus.Text = $t.done_fail }
+::WIZ::  else { $lblStatus.Text = $t.status_ready }
+::WIZ::  $btnInstall.Text = $t.btn_install
+::WIZ::  $chkLaunch.Text = $t.chk_launch
+::WIZ::  $btnAdv.Text = if ($script:advOpen) { $t.btn_adv_hide } else { $t.btn_adv_show }
+::WIZ::  $btnLog.Text = if ($script:logOpen) { $t.btn_log_hide } else { $t.btn_log_show }
+::WIZ::  $btnFinish.Text = if ($script:succeeded) { $t.btn_finish } else { $t.btn_close }
+::WIZ::  $lblDir.Text = $t.lbl_dir
+::WIZ::  $btnDir.Text = $t.btn_browse
+::WIZ::  $chkCli.Text = $t.chk_cli
+::WIZ::  $chkShortcut.Text = $t.chk_shortcut
+::WIZ::  $chkPath.Text = $t.chk_path
+::WIZ::  $lblVer.Text = $t.lbl_ver
+::WIZ::  $lblWhl.Text = $t.lbl_wheel
+::WIZ::  $btnWhl.Text = $t.btn_wheel
+::WIZ::}
 ::WIZ::function Update-Layout {
 ::WIZ::  $y = 316
 ::WIZ::  if ($script:advOpen) { $pnlAdv.Top = $y; $pnlAdv.Visible = $true; $y += 176 } else { $pnlAdv.Visible = $false }
 ::WIZ::  if ($script:logOpen) { $txtLog.SetBounds(22, $y, 516, 170); $txtLog.Visible = $true; $y += 180 } else { $txtLog.Visible = $false }
 ::WIZ::  $form.ClientSize = New-Object System.Drawing.Size(560, $y)
 ::WIZ::}
-::WIZ::$btnAdv.Add_Click({ $script:advOpen = -not $script:advOpen; $btnAdv.Text = if ($script:advOpen) { $T.btn_adv_hide } else { $T.btn_adv_show }; Update-Layout })
-::WIZ::$btnLog.Add_Click({ $script:logOpen = -not $script:logOpen; $btnLog.Text = if ($script:logOpen) { $T.btn_log_hide } else { $T.btn_log_show }; Update-Layout })
-::WIZ::$btnDir.Add_Click({ $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $T.pick_dir; if ($d.ShowDialog($form) -eq 'OK') { $txtDir.Text = Join-Path $d.SelectedPath 'LabEnv' } })
-::WIZ::$btnWhl.Add_Click({ $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $T.pick_wheel; $d.Filter = 'Python wheel (*.whl)|*.whl|All files (*.*)|*.*'; if ($d.ShowDialog($form) -eq 'OK') { $txtWhl.Text = $d.FileName } })
+::WIZ::$cmbLang.Add_SelectedIndexChanged({
+::WIZ::  $idx = $cmbLang.SelectedIndex
+::WIZ::  if ($idx -ge 0 -and $idx -lt $script:langOrder.Count) {
+::WIZ::    $script:langKey = $script:langOrder[$idx]
+::WIZ::    $script:T = $all.$($script:langKey)
+::WIZ::    Apply-Language
+::WIZ::  }
+::WIZ::})
+::WIZ::$btnAdv.Add_Click({ $script:advOpen = -not $script:advOpen; $btnAdv.Text = if ($script:advOpen) { $script:T.btn_adv_hide } else { $script:T.btn_adv_show }; Update-Layout })
+::WIZ::$btnLog.Add_Click({ $script:logOpen = -not $script:logOpen; $btnLog.Text = if ($script:logOpen) { $script:T.btn_log_hide } else { $script:T.btn_log_show }; Update-Layout })
+::WIZ::$btnDir.Add_Click({ $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $script:T.pick_dir; if ($d.ShowDialog($form) -eq 'OK') { $txtDir.Text = Join-Path $d.SelectedPath 'LabEnv' } })
+::WIZ::$btnWhl.Add_Click({ $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $script:T.pick_wheel; $d.Filter = 'Python wheel (*.whl)|*.whl|All files (*.*)|*.*'; if ($d.ShowDialog($form) -eq 'OK') { $txtWhl.Text = $d.FileName } })
 ::WIZ::$timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 80
 ::WIZ::$timer.Add_Tick({
 ::WIZ::  if ($script:logFile -and (Test-Path $script:logFile)) {
@@ -385,22 +439,23 @@ exit /b 0
 ::WIZ::    $prog.Style = 'Blocks'; $prog.Value = if ($rc -eq 0) { 100 } else { 0 }
 ::WIZ::    $script:finished = $true; $script:succeeded = ($rc -eq 0)
 ::WIZ::    if ($rc -eq 0) {
-::WIZ::      $lblStatus.Text = $T.done_ok
+::WIZ::      $script:state = 'ok'
 ::WIZ::      $chkLaunch.Visible = (-not $chkCli.Checked)
-::WIZ::      $btnFinish.Text = $T.btn_finish
 ::WIZ::    } else {
-::WIZ::      $lblStatus.Text = $T.done_fail
-::WIZ::      $script:logOpen = $true; $btnLog.Text = $T.btn_log_hide; Update-Layout
+::WIZ::      $script:state = 'fail'
+::WIZ::      $script:logOpen = $true; Update-Layout
 ::WIZ::      $btnInstall.Enabled = $true
 ::WIZ::    }
+::WIZ::    Apply-Language
 ::WIZ::    $btnFinish.Enabled = $true
 ::WIZ::    $script:proc = $null
 ::WIZ::  }
 ::WIZ::})
 ::WIZ::$btnInstall.Add_Click({
 ::WIZ::  $btnInstall.Enabled = $false; $btnFinish.Enabled = $false
-::WIZ::  $lblStatus.Text = $T.installing; $prog.Style = 'Marquee'; $prog.MarqueeAnimationSpeed = 25
-::WIZ::  $argsList = @(('"' + $Installer + '"'), '/Y', '/DIR', ('"' + $txtDir.Text.Trim() + '"'))
+::WIZ::  $script:state = 'installing'; Apply-Language
+::WIZ::  $prog.Style = 'Marquee'; $prog.MarqueeAnimationSpeed = 25
+::WIZ::  $argsList = @(('"' + $Installer + '"'), '/Y', '/DIR', ('"' + $txtDir.Text.Trim() + '"'), '/LANG', $script:langKey)
 ::WIZ::  if ($chkCli.Checked) { $argsList += '/CLI' } else { $argsList += '/GUI' }
 ::WIZ::  if (-not $chkShortcut.Checked) { $argsList += '/NOSHORTCUT' }
 ::WIZ::  if (-not $chkPath.Checked) { $argsList += '/NOPATH' }
@@ -424,5 +479,6 @@ exit /b 0
 ::WIZ::  }
 ::WIZ::  $form.Close()
 ::WIZ::})
+::WIZ::Apply-Language
 ::WIZ::[void]$form.ShowDialog()
 ::WIZ::exit 0

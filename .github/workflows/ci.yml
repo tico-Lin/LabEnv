@@ -116,8 +116,9 @@ jobs:
         run: |
           set -euo pipefail
           uv build --wheel --out-dir dist-smoke
-          bash installers/install.sh --yes --cli --offline --no-path \
+          bash installers/install.sh --yes --cli --offline --no-path --lang de \
             --dir "${RUNNER_TEMP}/labenv-smoke" --wheel dist-smoke/labenv-*.whl
+          python -c "import json, pathlib; assert json.loads((pathlib.Path('${RUNNER_TEMP}/labenv-smoke') / 'settings.json').read_text(encoding='utf-8'))['language'] == 'de'"
           "${RUNNER_TEMP}/labenv-smoke/bin/labenv" --version
           rm -f "${RUNNER_TEMP}/labenv-smoke/manager_active_slot.json"
           "${RUNNER_TEMP}/labenv-smoke/bin/labenv" --version
@@ -134,8 +135,12 @@ jobs:
           $inst = Join-Path $env:RUNNER_TEMP 'labenv-smoke'
           if (Test-Path $inst) { Remove-Item -Recurse -Force $inst }
 
-          & ".\installers\install.cmd" /Y /CLI /OFFLINE /NOSHORTCUT /NOPATH /DIR $inst /WHEEL $wheel
+          & ".\installers\install.cmd" /Y /CLI /OFFLINE /NOSHORTCUT /NOPATH /LANG zh-TW /DIR $inst /WHEEL $wheel
           if ($LASTEXITCODE -ne 0) { throw "install.cmd failed ($LASTEXITCODE)" }
+
+          $lang = (Get-Content -Encoding UTF8 (Join-Path $inst 'settings.json') | ConvertFrom-Json).language
+          if ($lang -ne 'zh-TW') { throw "Expected seeded language 'zh-TW', got '$lang'" }
+          Write-Host "Seeded language OK: $lang"
 
           $ver1 = (& "$inst\bin\labenv.cmd" --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $ver1 -notmatch '^labenv ') {

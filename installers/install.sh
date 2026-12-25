@@ -2,14 +2,15 @@
 # LabEnv bootstrap installer (POSIX / Bash). No root, no preinstalled Python required.
 #
 # Usage: install.sh [--yes] [--dir DIR] [--gui|--cli] [--no-desktop] [--no-path]
-#                   [--version X.Y.Z] [--wheel FILE] [--offline] [--help]
+#                   [--version X.Y.Z] [--lang CODE] [--wheel FILE] [--offline] [--help]
 # Env:   LABENV_INSTALL_VERSION, LABENV_INSTALL_REPO (default tico-Lin/LabEnv),
-#        LABENV_INSTALL_WHEEL, LABENV_UV_BIN, LABENV_GITHUB_TOKEN (private repos)
+#        LABENV_INSTALL_WHEEL, LABENV_INSTALL_LANG, LABENV_UV_BIN, LABENV_GITHUB_TOKEN (private repos)
 set -euo pipefail
 
 REPO="${LABENV_INSTALL_REPO:-tico-Lin/LabEnv}"
 VERSION="${LABENV_INSTALL_VERSION:-}"
 WHEEL="${LABENV_INSTALL_WHEEL:-}"
+LANG_CODE="${LABENV_INSTALL_LANG:-}"
 INSTALL_DIR=""
 MODE=""
 DESKTOP=""
@@ -30,6 +31,7 @@ while [ $# -gt 0 ]; do
     --no-path) ADD_PATH="n" ;;
     --path) ADD_PATH="y" ;;
     --version) VERSION="$2"; shift ;;
+    --lang) LANG_CODE="$2"; shift ;;
     --wheel) WHEEL="$2"; shift ;;
     --offline) OFFLINE=1 ;;
     --help|-h) usage; exit 0 ;;
@@ -96,7 +98,8 @@ case "$INSTALL_DIR" in "~"*) INSTALL_DIR="$HOME${INSTALL_DIR#"~"}" ;; esac
 [ -n "$MODE" ] || { a="$(ask "Install GUI (PySide6) too? (y=GUI, n=CLI only)" "y")"; [ "$a" = "n" ] && MODE="cli" || MODE="gui"; }
 [ -n "$DESKTOP" ] || { [ "$MODE" = "gui" ] && DESKTOP="$(ask "Create a desktop menu entry?" "y")" || DESKTOP="n"; }
 [ -n "$ADD_PATH" ] || ADD_PATH="$(ask "Install 'labenv' command into ~/.local/bin?" "y")"
-say "  dir=$INSTALL_DIR mode=$MODE desktop=$DESKTOP path=$ADD_PATH"
+[ -n "$LANG_CODE" ] || LANG_CODE="$(ask "Initial UI language? (system/en/zh-TW/zh-CN/ja/ko/de/fr)" "system")"
+say "  dir=$INSTALL_DIR mode=$MODE desktop=$DESKTOP path=$ADD_PATH lang=$LANG_CODE"
 
 # ---------------------------------------------------------------- Step 3
 say "== Step 3/4: Isolated build =="
@@ -181,6 +184,24 @@ cat > "$INSTALL_DIR/manager_active_slot.json.tmp" <<EOF
 }
 EOF
 mv -f "$INSTALL_DIR/manager_active_slot.json.tmp" "$INSTALL_DIR/manager_active_slot.json"
+
+if [ -n "$LANG_CODE" ] && [ "$LANG_CODE" != "system" ]; then
+  "$SLOT/bin/python" - "$LANG_CODE" "$INSTALL_DIR/settings.json" <<'PY' >/dev/null 2>&1 || true
+import json, pathlib, sys
+from labenv.core.config import Settings
+from labenv.core.i18n import SUPPORTED_LOCALES
+
+lang = sys.argv[1].strip()
+p = pathlib.Path(sys.argv[2])
+if lang in SUPPORTED_LOCALES:
+    raw = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    cur = raw.get("language") if isinstance(raw, dict) else None
+    if not cur or cur == "system":
+        s = Settings.load(p)
+        s.language = lang
+        s.save(p)
+PY
+fi
 
 cat > "$INSTALL_DIR/bin/labenv" <<EOF
 #!/usr/bin/env bash

@@ -82,17 +82,26 @@ def test_install_cmd_winforms_wizard_contract() -> None:
     wiz_text = "\n".join(wiz_lines)
     assert "TopMost" in wiz_text
     assert "FolderBrowserDialog" in wiz_text
+    assert "ComboBox" in wiz_text
+    assert "Apply-Language" in wiz_text
+    assert "$script:T" in wiz_text
     assert '/s /c "' in wiz_text
+    assert "/LANG" in text
+    assert "settings.json" in text
     assert "labenv-gui.cmd" in wiz_text
     assert "add_OutputDataReceived" not in wiz_text
     assert "TypeDefinition" not in wiz_text and "MemberDefinition" not in wiz_text
 
+    from labenv.core.i18n import SUPPORTED_LOCALES
+
     b64_line = next(ln for ln in wiz_lines if ln.startswith("$b64 = "))
     b64 = b64_line.split("=", 1)[1].strip().strip("'")
     data = json.loads(base64.b64decode(b64).decode("utf-8"))
-    assert set(data.keys()) == {"en", "zh-TW"}
-    assert set(data["en"].keys()) == set(data["zh-TW"].keys())
+    assert set(data.keys()) == set(SUPPORTED_LOCALES)
+    ref_keys = set(data["en"].keys())
+    assert "lang_name" in ref_keys
     for lang, mapping in data.items():
+        assert set(mapping.keys()) == ref_keys, f"key mismatch in {lang}"
         for k, v in mapping.items():
             assert isinstance(v, str) and v.strip(), f"{lang}:{k} empty"
             assert not EMOJI_RE.search(v), f"{lang}:{k} contains emoji"
