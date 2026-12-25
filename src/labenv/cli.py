@@ -71,8 +71,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
     env_scan = env_sub.add_parser("scan", help="Scan for existing virtual environments (read-only).")
     env_scan.add_argument("paths", nargs="*", type=Path, help="Root directories to scan.")
-    env_scan.add_argument("--depth", type=int, default=4, help="Maximum directory depth.")
+    env_scan.add_argument("--depth", type=int, default=None, help="Maximum directory depth (default: 4 quick/custom, 8 full).")
     env_scan.add_argument("--no-size", action="store_true", help="Skip disk usage measurement.")
+    env_scan.add_argument("--full", action="store_true", help="Full-machine fixed-drive scan (no PATH required).")
+    env_scan.add_argument(
+        "--include-system",
+        action="store_true",
+        help="Include standalone/system Python interpreters and user-site packages (without PATH).",
+    )
+    env_scan.add_argument(
+        "--include-tools",
+        action="store_true",
+        help="Include standalone pipx and uv tool environments.",
+    )
 
     env_sub.add_parser("cache-prune", help="Run 'uv cache prune' (removes unused cache entries only).")
 
@@ -256,8 +267,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             if ns.env_cmd == "scan":
                 from labenv.core.scanner import scan_environments
 
+                mode = "full" if ns.full else ("custom" if ns.paths else "quick")
                 found = scan_environments(
-                    ns.paths or None, max_depth=ns.depth, with_size=not ns.no_size
+                    ns.paths or None,
+                    max_depth=ns.depth,
+                    with_size=not ns.no_size,
+                    mode=mode,
+                    include_system=ns.include_system,
+                    include_tools=ns.include_tools,
                 )
                 if ns.as_json:
                     print(json.dumps([e.to_dict() for e in found], ensure_ascii=False))
@@ -266,9 +283,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else:
                     for e in found:
                         state = "broken" if e.broken else "ok"
+                        extra = f"\ttool={e.tool_name}=={e.tool_version or '?'}" if e.tool_name else ""
                         print(
-                            f"{e.path}\tPython {e.python_version or '?'}\t"
-                            f"{e.disk_bytes // 1024} KiB\t[{state}]"
+                            f"[{e.kind}]\t{e.path}\tPython {e.python_version or '?'}\t"
+                            f"{e.disk_bytes // 1024} KiB\t[{state}]\t({e.source}){extra}"
                         )
                 return 0
 

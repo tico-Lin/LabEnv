@@ -245,6 +245,10 @@ class EnvsView(QWidget):
         self.sync_btn.setIconSize(sz)
         self.refresh_btn.setIcon(make_svg_icon("refresh", tokens.text_secondary))
         self.refresh_btn.setIconSize(sz)
+        self.scan_btn.setIcon(make_svg_icon("layers", tokens.text_secondary))
+        self.scan_btn.setIconSize(sz)
+        if self._scan_dialog is not None:
+            self._scan_dialog.apply_theme(tokens)
 
     def retranslate_ui(self) -> None:
         self.title_lbl.setText(self._t("envs.title"))
@@ -417,6 +421,7 @@ class EnvsView(QWidget):
     def open_scan_dialog(self) -> ScanDialog:
         dlg = ScanDialog(
             self.vm.broker,
+            tokens=self._tokens,
             i18n=self._i18n,
             on_adopted=self.vm.refresh_envs,
             parent=self,
