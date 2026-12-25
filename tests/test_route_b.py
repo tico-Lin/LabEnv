@@ -77,8 +77,10 @@ def test_install_cmd_winforms_wizard_contract() -> None:
     assert lines[0] == "@echo off"
     assert lines[1].startswith("chcp 65001")
 
+    assert not any("::UN::" in ln and "::WIZ::" in ln for ln in lines)
     wiz_lines = [ln[7:] for ln in lines if ln.startswith("::WIZ::")]
     assert wiz_lines, "missing ::WIZ:: WinForms wizard block"
+    assert wiz_lines[0].startswith("param([string]$Installer")
     wiz_text = "\n".join(wiz_lines)
     assert "TopMost" in wiz_text
     assert "FolderBrowserDialog" in wiz_text

@@ -270,7 +270,8 @@ exit /b 0
 ::UN::(goto) 2>nul & del /q "%ROOT%\uninstall.cmd"
 ::UN:::do_purge
 ::UN::cd /d "%TEMP%"
-::UN::(goto) 2>nul & rmdir /s /q "%ROOT%"::WIZ::param([string]$Installer = '', [string]$Lang = '')
+::UN::(goto) 2>nul & rmdir /s /q "%ROOT%"
+::WIZ::param([string]$Installer = '', [string]$Lang = '')
 ::WIZ::try {
 ::WIZ::  Add-Type -AssemblyName System.Windows.Forms
 ::WIZ::  Add-Type -AssemblyName System.Drawing
