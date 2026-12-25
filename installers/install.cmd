@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
+set "SELF=%~f0"
 rem LabEnv bootstrap installer for Windows. No MSI, no preinstalled Python, no admin rights.
 rem Options: /Y  /CLI  /GUI  /DIR path  /WHEEL file  /VERSION x.y.z  /OFFLINE  /NOSHORTCUT  /NOPATH
 rem Env:     LABENV_INSTALL_VERSION  LABENV_INSTALL_WHEEL  LABENV_INSTALL_REPO  LABENV_GITHUB_TOKEN
@@ -27,10 +28,10 @@ if /i "%~1"=="/GUI" set "MODE=gui"
 if /i "%~1"=="/OFFLINE" set "OFFLINE=1"
 if /i "%~1"=="/NOSHORTCUT" set "DO_SHORTCUT=n"
 if /i "%~1"=="/NOPATH" set "DO_PATH=n"
-if /i "%~1"=="/DIR" (set "INSTALL_DIR=%~2" & shift & shift & goto :parse)
-if /i "%~1"=="/WHEEL" (set "WHEEL=%~2" & shift & shift & goto :parse)
-if /i "%~1"=="/VERSION" (set "LE_VERSION=%~2" & shift & shift & goto :parse)
-shift
+if /i "%~1"=="/DIR" (set "INSTALL_DIR=%~2" & shift /1 & shift /1 & goto :parse)
+if /i "%~1"=="/WHEEL" (set "WHEEL=%~2" & shift /1 & shift /1 & goto :parse)
+if /i "%~1"=="/VERSION" (set "LE_VERSION=%~2" & shift /1 & shift /1 & goto :parse)
+shift /1
 goto :parse
 :parsed
 
@@ -200,7 +201,7 @@ rem ------------------------------------------------------------ Step 4: uninsta
 echo.
 echo == Step 4/4: Uninstaller ==
 if exist "!INSTALL_DIR!\uninstall.cmd" del "!INSTALL_DIR!\uninstall.cmd"
-"!PY!" -c "import pathlib, sys; ls=[l[6:] for l in pathlib.Path(sys.argv[1]).read_text(encoding='utf-8').splitlines() if l.startswith('::UN::')]; assert ls, 'no uninstaller template'; pathlib.Path(sys.argv[2]).write_bytes(('\r\n'.join(ls)+'\r\n').encode('utf-8'))" "%~f0" "!INSTALL_DIR!\uninstall.cmd"
+"!PY!" -c "import pathlib, sys; ls=[l[6:] for l in pathlib.Path(sys.argv[1]).read_text(encoding='utf-8').splitlines() if l.startswith('::UN::')]; assert ls, 'no uninstaller template'; pathlib.Path(sys.argv[2]).write_bytes(('\r\n'.join(ls)+'\r\n').encode('utf-8'))" "!SELF!" "!INSTALL_DIR!\uninstall.cmd"
 if errorlevel 1 (echo ERROR: could not write uninstall.cmd.& exit /b 1)
 if not exist "!INSTALL_DIR!\uninstall.cmd" (echo ERROR: uninstall.cmd missing.& exit /b 1)
 echo   wrote !INSTALL_DIR!\uninstall.cmd
