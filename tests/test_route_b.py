@@ -366,6 +366,144 @@ def test_installers_pin_managed_python_when_online() -> None:
     assert '"${UV_PY_PREF[@]}"' in sh_text
 
 
+def test_elevated_precreates_logs_retries_and_degrades_on_permission_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    fake_sys_py = tmp_path / "sys_py" / "bin" / "python3"
+    fake_sys_py.parent.mkdir(parents=True)
+    fake_sys_py.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(elevated.time, "sleep", lambda _s: None)
+
+    # 1. output.log and exitcode.txt MUST be pre-created BEFORE runner_fn runs.
+    precreated_ok: list[bool] = []
+
+    def _check_precreated(script_path: Path, _plat: str) -> tuple[bool, int, str]:
+        out_log = script_path.parent / "output.log"
+        code_file = script_path.parent / "exitcode.txt"
+        precreated_ok.append(out_log.is_file() and code_file.is_file())
+        out_log.write_text("Uninstalled requests\n", encoding="utf-8")
+        code_file.write_text("0\n", encoding="utf-8")
+        return False, 0, ""
+
+    res_pre = elevated.run_elevated_package_action(
+        fake_uv,
+        fake_sys_py,
+        "uninstall",
+        ["requests"],
+        platform_name="win32",
+        runner_fn=_check_precreated,
+    )
+    assert precreated_ok == [True]
+    assert res_pre.succeeded is True
+
+    # 2. Transient PermissionError on output.log retries and succeeds on attempt 3.
+    orig_read_text = Path.read_text
+    attempts: dict[str, int] = {}
+
+    def _flaky_read_text(self: Path, *args, **kwargs):
+        if self.name == "output.log":
+            cnt = attempts.get(str(self), 0) + 1
+            attempts[str(self)] = cnt
+            if cnt <= 2:
+                raise PermissionError(13, "Permission denied", str(self))
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _flaky_read_text)
+    sample_log = tmp_path / "output.log"
+    sample_log.write_text("ok-after-retry", encoding="utf-8")
+    text, err = elevated._read_text_retry(sample_log, retries=5, delay=0.01)
+    assert text == "ok-after-retry" and err is None
+    assert attempts[str(sample_log)] == 3
+
+    attempts.clear()
+    res_retry = elevated.run_elevated_package_action(
+        fake_uv,
+        fake_sys_py,
+        "uninstall",
+        ["requests"],
+        platform_name="win32",
+        runner_fn=_check_precreated,
+    )
+    assert res_retry.succeeded is True
+    assert "Uninstalled requests" in res_retry.stdout
+
+    # 3. Persistent PermissionError must NOT raise, preserves runner_rc, and notes unreadable log.
+    def _always_denied(self: Path, *args, **kwargs):
+        if self.name in ("output.log", "exitcode.txt"):
+            raise PermissionError(13, "Access is denied", str(self))
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _always_denied)
+
+    res_perm_ok = elevated.run_elevated_package_action(
+        fake_uv,
+        fake_sys_py,
+        "uninstall",
+        ["requests"],
+        platform_name="win32",
+        runner_fn=lambda _s, _p: (False, 0, ""),
+    )
+    assert res_perm_ok.succeeded is True
+    assert res_perm_ok.returncode == 0
+    assert "could not read elevated output log" in res_perm_ok.stderr
+    assert "could not read elevated exit code file" in res_perm_ok.stderr
+
+    res_perm_fail = elevated.run_elevated_package_action(
+        fake_uv,
+        fake_sys_py,
+        "uninstall",
+        ["requests"],
+        platform_name="win32",
+        runner_fn=lambda _s, _p: (False, 5, ""),
+    )
+    assert res_perm_fail.succeeded is False
+    assert res_perm_fail.returncode == 5
+    assert "could not read elevated output log" in res_perm_fail.stderr
+
+
+def test_elevated_chunks_large_package_lists_in_single_windows_script(tmp_path: Path) -> None:
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    fake_sys_py = tmp_path / "sys_py" / "bin" / "python3"
+    fake_sys_py.parent.mkdir(parents=True)
+    fake_sys_py.write_text("", encoding="utf-8")
+
+    pkgs = [f"pkg-{i:03d}" for i in range(105)]
+    chunks = elevated.build_uv_package_commands(fake_uv, fake_sys_py, "uninstall", pkgs)
+    assert [len(c) - 6 for c in chunks] == [40, 40, 25]
+
+    scripts: list[str] = []
+
+    def _capture_runner(script_path: Path, _plat: str) -> tuple[bool, int, str]:
+        scripts.append(script_path.read_text(encoding="utf-8"))
+        (script_path.parent / "output.log").write_text("batch ok\n", encoding="utf-8")
+        (script_path.parent / "exitcode.txt").write_text("0\n", encoding="utf-8")
+        return False, 0, ""
+
+    res = elevated.run_elevated_package_action(
+        fake_uv,
+        fake_sys_py,
+        "uninstall",
+        pkgs,
+        platform_name="win32",
+        runner_fn=_capture_runner,
+    )
+    assert res.succeeded is True
+    assert len(scripts) == 1, "105 packages must run inside ONE elevated script (single UAC)"
+    script = scripts[0]
+    uv_lines = [ln for ln in script.splitlines() if "pip" in ln and "uninstall" in ln]
+    assert len(uv_lines) == 3
+    assert all(len(ln) < 8191 for ln in uv_lines)
+    assert all(">>" in ln for ln in uv_lines)
+    assert "if %ERRORLEVEL% neq 0 goto :fail" in script
+    for pkg in pkgs:
+        assert pkg in script
+
+
+
 def test_elevated_pep668_gate_runner_and_temp_cleanup(tmp_path: Path) -> None:
     fake_uv = tmp_path / "uv"
     fake_uv.write_text("", encoding="utf-8")

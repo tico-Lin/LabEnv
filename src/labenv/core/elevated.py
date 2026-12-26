@@ -30,6 +30,7 @@ import site
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal, Mapping, Sequence
@@ -49,6 +50,7 @@ _SW_HIDE = 0
 _INFINITE = 0xFFFFFFFF
 
 PROTECTED_CORE_PACKAGES: frozenset[str] = frozenset({"pip", "setuptools", "wheel"})
+MAX_PACKAGES_PER_COMMAND = 40
 
 
 @dataclass(frozen=True)
@@ -330,6 +332,55 @@ def build_uv_package_command(
     return cmd
 
 
+def build_uv_package_commands(
+    uv_binary: Path | str,
+    python_path: Path | str,
+    action: ElevatedAction,
+    packages: Sequence[str],
+    *,
+    allow_break_system_packages: bool = False,
+    allow_protected_packages: bool = False,
+    offline: bool = False,
+    chunk_size: int = MAX_PACKAGES_PER_COMMAND,
+) -> list[list[str]]:
+    """Build one or more validated `uv pip` commands chunked to avoid cmd.exe length limits."""
+    if action not in _VALID_ACTIONS:
+        raise ValidationError(f"Unsupported elevated action: '{action}'.")
+    if not packages:
+        raise ValidationError("At least one package must be specified.")
+
+    py = assert_safe_system_python_target(python_path)
+    target_root = py.parent.parent if py.parent.name in {"bin", "Scripts"} else py.parent
+    is_system_target = not (target_root / "pyvenv.cfg").is_file()
+
+    uv_str = str(canonicalize_path(uv_binary))
+    prefix: list[str] = [uv_str]
+    if offline:
+        prefix.append("--offline")
+
+    if action == "uninstall":
+        items = _prepare_uninstall_names(packages, allow_protected_packages=allow_protected_packages)
+        prefix.extend(["pip", "uninstall"])
+        if is_system_target:
+            prefix.append("--system")
+        prefix.extend(["--python", str(py)])
+        if allow_break_system_packages:
+            prefix.append("--break-system-packages")
+    else:
+        items = [_validate_package_spec(p)[1] for p in packages]
+        prefix.extend(["pip", "install"])
+        if is_system_target:
+            prefix.append("--system")
+        prefix.extend(["--python", str(py)])
+        if action == "upgrade":
+            prefix.append("--upgrade")
+        if allow_break_system_packages:
+            prefix.append("--break-system-packages")
+
+    step = max(1, int(chunk_size))
+    return [prefix + items[i : i + step] for i in range(0, len(items), step)]
+
+
 def build_user_site_uninstall_command(
     python_path: Path | str,
     packages: Sequence[str],
@@ -362,31 +413,82 @@ def format_diagnostic_report(result: ElevatedResult) -> str:
     return "\n".join(lines)
 
 
-def _write_windows_script(script_path: Path, cmd: Sequence[str], out_log: Path, code_file: Path) -> None:
+def _read_text_retry(
+    path: Path,
+    *,
+    retries: int = 10,
+    delay: float = 0.1,
+) -> tuple[str | None, str | None]:
+    """Read a text file with short retry backoff for Windows Defender / handle release delays."""
+    attempts = max(1, int(retries))
+    last_err: str | None = None
+    for attempt in range(attempts):
+        try:
+            return path.read_text(encoding="utf-8", errors="replace"), None
+        except FileNotFoundError as exc:
+            return None, str(exc)
+        except OSError as exc:
+            last_err = str(exc)
+            if attempt + 1 < attempts:
+                time.sleep(delay)
+    return None, last_err
+
+
+def _write_windows_script(
+    script_path: Path,
+    commands: Sequence[Sequence[str]],
+    out_log: Path,
+    code_file: Path,
+) -> None:
     def _q(val: str) -> str:
         # Escape percent signs for cmd.exe batch interpretation.
         return '"' + val.replace('"', '""').replace("%", "%%") + '"'
 
-    quoted_cmd = " ".join(_q(part) for part in cmd)
+    q_out = _q(str(out_log))
+    q_code = _q(str(code_file))
     lines = [
         "@echo off",
         "chcp 65001 >nul",
-        f'{quoted_cmd} > {_q(str(out_log))} 2>&1',
-        f'echo %ERRORLEVEL% > {_q(str(code_file))}',
-        "exit /b %ERRORLEVEL%",
     ]
+    for cmd in commands:
+        quoted_cmd = " ".join(_q(part) for part in cmd)
+        lines.append(f"{quoted_cmd} >> {q_out} 2>&1")
+        lines.append("if %ERRORLEVEL% neq 0 goto :fail")
+    lines.extend(
+        [
+            f"echo 0 > {q_code}",
+            "exit /b 0",
+            ":fail",
+            'set "LE_RC=%ERRORLEVEL%"',
+            f"echo %LE_RC% > {q_code}",
+            "exit /b %LE_RC%",
+        ]
+    )
     script_path.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
 
 
-def _write_posix_script(script_path: Path, cmd: Sequence[str], out_log: Path, code_file: Path) -> None:
-    quoted_cmd = " ".join(shlex.quote(part) for part in cmd)
-    lines = [
-        "#!/bin/sh",
-        f"{quoted_cmd} > {shlex.quote(str(out_log))} 2>&1",
-        "RC=$?",
-        f"printf '%s\\n' \"$RC\" > {shlex.quote(str(code_file))}",
-        "exit \"$RC\"",
-    ]
+def _write_posix_script(
+    script_path: Path,
+    commands: Sequence[Sequence[str]],
+    out_log: Path,
+    code_file: Path,
+) -> None:
+    q_out = shlex.quote(str(out_log))
+    q_code = shlex.quote(str(code_file))
+    lines = ["#!/bin/sh"]
+    for cmd in commands:
+        quoted_cmd = " ".join(shlex.quote(part) for part in cmd)
+        lines.append(f"{quoted_cmd} >> {q_out} 2>&1")
+        lines.append("RC=$?")
+        lines.append(
+            f'if [ "$RC" -ne 0 ]; then printf \'%s\\n\' "$RC" > {q_code}; exit "$RC"; fi'
+        )
+    lines.extend(
+        [
+            f"printf '0\\n' > {q_code}",
+            "exit 0",
+        ]
+    )
     script_path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     try:
         os.chmod(script_path, 0o700)
@@ -565,6 +667,15 @@ def run_elevated_package_action(
         allow_protected_packages=allow_protected_packages,
         offline=offline,
     )
+    commands = build_uv_package_commands(
+        uv_binary,
+        python_path,
+        action,
+        packages,
+        allow_break_system_packages=allow_break_system_packages,
+        allow_protected_packages=allow_protected_packages,
+        offline=offline,
+    )
 
     marker = detect_externally_managed(python_path, site_packages)
     if marker is not None and not allow_break_system_packages:
@@ -578,10 +689,15 @@ def run_elevated_package_action(
     code_file = tmp_dir / "exitcode.txt"
     script_path = tmp_dir / ("elevated_task.cmd" if win else "elevated_task.sh")
     try:
+        # Pre-create output and exitcode files as the current unprivileged user
+        # so appending from an elevated child process preserves user read ACLs.
+        out_log.write_bytes(b"")
+        code_file.write_bytes(b"")
+
         if win:
-            _write_windows_script(script_path, cmd, out_log, code_file)
+            _write_windows_script(script_path, commands, out_log, code_file)
         else:
-            _write_posix_script(script_path, cmd, out_log, code_file)
+            _write_posix_script(script_path, commands, out_log, code_file)
 
         if runner_fn is not None:
             cancelled, runner_rc, runner_err = runner_fn(script_path, plat)
@@ -592,17 +708,30 @@ def run_elevated_package_action(
         else:
             cancelled, runner_rc, runner_err = _run_elevated_linux(script_path)
 
-        stdout = out_log.read_text(encoding="utf-8", errors="replace") if out_log.is_file() else ""
+        stdout_text, out_read_err = _read_text_retry(out_log)
+        code_text, code_read_err = _read_text_retry(code_file)
+
+        stdout = stdout_text if stdout_text is not None else ""
         rc = runner_rc
-        if code_file.is_file():
-            raw_rc = code_file.read_text(encoding="utf-8", errors="replace").strip()
+        if code_text is not None and code_text.strip():
             try:
-                rc = int(raw_rc)
+                rc = int(code_text.strip())
             except ValueError:
                 pass
 
+        stderr_parts: list[str] = []
+        if runner_err:
+            stderr_parts.append(runner_err)
+        if out_read_err:
+            stderr_parts.append(f"Note: could not read elevated output log ({out_read_err}).")
+        if code_read_err:
+            stderr_parts.append(
+                f"Note: could not read elevated exit code file ({code_read_err}); "
+                f"using process exit code {runner_rc}."
+            )
+
         safe_out = redact_secrets(stdout)
-        safe_err = redact_secrets(runner_err)
+        safe_err = redact_secrets("\n".join(stderr_parts))
         if cancelled:
             return ElevatedResult(
                 succeeded=False,

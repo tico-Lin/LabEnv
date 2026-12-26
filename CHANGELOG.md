@@ -7,15 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.2.1] - 2026-12-26
+
 ### Fixed
 - **System Python Package Cleanup & One-Shot Elevation** (`labenv.core.elevated`, `labenv.core.scanner`, `labenv.core.resolver`):
   - Always pass `--system` to `uv pip install` / `install --upgrade` / `uninstall` when targeting non-venv system Pythons (no `pyvenv.cfg`).
   - Strip PEP 508 version operators down to canonical package names on `uninstall` and block accidental removal of `pip`, `setuptools`, and `wheel` unless explicitly acknowledged.
   - Classify package locations as `Global` vs `User-site` (`%APPDATA%\Python\...` / `~/.local/lib/...`); remove `User-site` packages unprivileged via `<sys_python> -m pip uninstall -y` without UAC and batch all `Global` removals into a single UAC prompt.
   - Narrow self-isolation checks in `elevated.py` to block `sys.prefix` / overlapping active `site-packages` while allowing management of a separate system Python (`sys.base_prefix` when isolated).
+  - Pre-create empty `output.log` and `exitcode.txt` as the current unprivileged user before spawning the elevated script, switch log redirection to append (`>>`) to preserve ACL ownership, add `_read_text_retry` backoff on transient `PermissionError`/`OSError`, and gracefully fall back to `runner_rc` with a diagnostic note if log readback remains denied.
+  - Automatically chunk large elevated package operations (default 40 packages per command) inside a single elevated script to avoid the Windows `cmd.exe` 8,191-character command-line limit while triggering only one UAC prompt.
+  - Make `_dedup_key` `is_windows` parameter optional (defaulting to `is_windows_platform`) and pass `is_windows` explicitly inside `deep_list_packages()` so selecting system Pythons in `ScanDialog` merges global and user-site packages without error.
   - Add `--python-preference only-managed` in `installers/install.cmd` and `installers/install.sh` (when non-offline) so fresh LabEnv installs use their own managed Python instead of borrowing the user's system Python.
 - **Batch Removal UI & Error Diagnostics** (`EnvsView`, `ScanDialog`, `ElevatedPackageDialog`, `ElevatedErrorDialog`):
   - Added checkable 3-column (`Package`, `Version`, `Location`) tables, "Select all 3rd-party (keep pip/setuptools/wheel)", "Clear selection", and "Remove selected (N)" batch cleanup across `EnvsView` and `ScanDialog`, localized across all 7 languages.
+  - Hide the redundant `pkg_view` text box in `ScanDialog` when showing the 3-column `pkg_table` for manageable `system_python` entries.
   - Added copyable `ElevatedErrorDialog` displaying redacted command, exit code, `stdout`, and `stderr` on failure.
 
 ## [0.2.0] - 2026-12-26
