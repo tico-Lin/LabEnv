@@ -277,6 +277,7 @@ def test_scan_dialog_elevated_button_only_for_healthy_isolated_system_python(qtb
     for row, should_enable in enumerate(expected):
         dlg.table.selectRow(row)
         assert dlg.elevated_pkg_btn.isEnabled() is should_enable
+        assert dlg.pkg_view.isHidden() is should_enable
     dlg.close()
 
 
@@ -391,6 +392,7 @@ def test_envs_view_and_scan_dialog_batch_checkbox_selection_and_i18n(qtbot, tmp_
     dlg.table.selectRow(0)
     assert not dlg.pkg_batch_widget.isHidden()
     assert not dlg.pkg_table.isHidden()
+    assert dlg.pkg_view.isHidden()
     dlg._populate_pkg_table(
         [
             {"name": "pip", "version": "24.2", "scope": "global"},

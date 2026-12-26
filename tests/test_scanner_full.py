@@ -307,3 +307,48 @@ def test_cli_scan_help_and_json_fields(tmp_path: Path) -> None:
     assert payload[0]["source"] == "disk"
     assert payload[0]["broken"] is True
     assert "site_packages" in payload[0]
+
+
+def test_deep_list_packages_system_python_merges_global_and_user_site(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # _dedup_key must work when is_windows is omitted.
+    assert scanner._dedup_key(tmp_path)
+
+    sys_root = tmp_path / "sys_py312"
+    if sys.platform == "win32":
+        py_exe = sys_root / "python.exe"
+        global_sp = sys_root / "Lib" / "site-packages"
+        roaming = tmp_path / "Roaming"
+        user_sp = roaming / "Python" / "Python312" / "site-packages"
+        monkeypatch.setenv("APPDATA", str(roaming))
+    else:
+        py_exe = sys_root / "bin" / "python3.12"
+        global_sp = sys_root / "lib" / "python3.12" / "site-packages"
+        fake_home = tmp_path / "home"
+        user_sp = fake_home / ".local" / "lib" / "python3.12" / "site-packages"
+        monkeypatch.setenv("HOME", str(fake_home))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    py_exe.parent.mkdir(parents=True, exist_ok=True)
+    py_exe.write_text("", encoding="utf-8")
+    _write_dist_info(global_sp, "numpy", "2.1.0")
+    _write_dist_info(user_sp, "black", "24.10.0")
+
+    sys_env = scanner.ScannedEnv(
+        path=str(sys_root),
+        python_version="3.12.8",
+        disk_bytes=0,
+        broken=False,
+        kind="system_python",
+        source="fixed_path",
+        executable=str(py_exe),
+        site_packages=(str(global_sp),),
+    )
+
+    # Calling with broker=None verifies direct metadata path end-to-end without subprocesses.
+    pkgs = scanner.deep_list_packages(None, sys_env)
+    by_pair = {(p["name"], p["scope"]): p["version"] for p in pkgs}
+    assert by_pair[("numpy", "global")] == "2.1.0"
+    assert by_pair[("black", "user_site")] == "24.10.0"
+

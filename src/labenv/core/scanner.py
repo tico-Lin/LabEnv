@@ -190,8 +190,8 @@ def _normalize_pkg_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _dedup_key(path: Path | str, *, is_windows: bool) -> str:
-    return path_comparison_key(path, is_windows=is_windows)
+def _dedup_key(path: Path | str, *, is_windows: bool | None = None) -> str:
+    return path_comparison_key(path, is_windows=is_windows_platform(is_windows))
 
 
 # ---------------------------------------------------------------------------
@@ -490,17 +490,20 @@ def list_packages_direct(
 def deep_list_packages(broker, env: ScannedEnv) -> list[dict]:
     """Read packages directly from metadata first (works even on broken envs); fall back to uv."""
     if env.kind == "system_python" and env.source != "user_site":
+        win = is_windows_platform()
         sp_dirs = [Path(p) for p in env.site_packages] or discover_site_packages(
             Path(env.path),
             kind=env.kind,
             executable=Path(env.executable) if env.executable else None,
+            is_windows=win,
         )
-        existing_keys = {_dedup_key(p) for p in sp_dirs}
-        for up in discover_matching_user_site(env.python_version):
-            if _dedup_key(up) not in existing_keys:
+        existing_keys = {_dedup_key(p, is_windows=win) for p in sp_dirs}
+        for up in discover_matching_user_site(env.python_version, is_windows=win):
+            key = _dedup_key(up, is_windows=win)
+            if key not in existing_keys:
                 sp_dirs.append(up)
-                existing_keys.add(_dedup_key(up))
-        direct = list_packages_direct(env, site_packages_dirs=sp_dirs)
+                existing_keys.add(key)
+        direct = list_packages_direct(env, site_packages_dirs=sp_dirs, is_windows=win)
     else:
         direct = list_packages_direct(env)
     if direct:

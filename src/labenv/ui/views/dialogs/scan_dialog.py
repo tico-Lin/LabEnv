@@ -385,6 +385,7 @@ class ScanDialog(QDialog):
         self.elevated_pkg_btn.setEnabled(can_elevate)
         self.pkg_batch_widget.setVisible(can_elevate)
         self.pkg_table.setVisible(can_elevate)
+        self.pkg_view.setVisible(not can_elevate)
         self._update_batch_state()
 
     def _selected(self) -> ScannedEnv | None:
