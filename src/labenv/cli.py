@@ -101,9 +101,34 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Allow upgrading/downgrading existing packages in target environment.",
     )
 
+    env_remove = env_sub.add_parser("remove", help="Safely remove a virtual environment.")
+    env_remove.add_argument("env_id", help="Environment ID to remove.")
+    env_remove.add_argument(
+        "--delete-files",
+        action="store_true",
+        help="Also delete the physical virtual environment directory on disk.",
+    )
+    env_remove.add_argument(
+        "--unbind-apps",
+        action="store_true",
+        help="Unbind any apps and extensions attached to this environment in the same transaction.",
+    )
+
     # doctor
     doc_p = sub.add_parser("doctor", help="Print a redacted diagnostics report.")
     doc_p.add_argument("--export", type=Path, default=None, help="Write the JSON report to this file.")
+
+    # validate
+    val_p = sub.add_parser(
+        "validate",
+        help="Validate a script or app directory against the LabEnv integration standard.",
+    )
+    val_p.add_argument("target", type=Path, help="Path to a .py script or app directory.")
+    val_p.add_argument(
+        "--run-healthcheck",
+        action="store_true",
+        help="Execute --labenv-healthcheck (3s timeout) and verify its JSON response.",
+    )
 
     # bind
     bind_p = sub.add_parser("bind", help="Bind a micro-app (single .py file or directory) to an env.")
@@ -342,6 +367,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 return 0
 
+            if ns.env_cmd == "remove":
+                res = broker.remove_environment(
+                    ns.env_id,
+                    delete_files=ns.delete_files,
+                    unbind_apps=ns.unbind_apps,
+                )
+                if ns.as_json:
+                    print(
+                        json.dumps(
+                            {
+                                "env_id": res.env_id,
+                                "venv_path": str(res.venv_path),
+                                "is_managed": res.is_managed,
+                                "files_deleted": res.files_deleted,
+                                "unbound_apps": list(res.unbound_apps),
+                                "unbound_extensions": list(res.unbound_extensions),
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                else:
+                    print(
+                        i18n.t(
+                            "cli.env.removed",
+                            env_id=res.env_id,
+                            files_deleted=str(res.files_deleted).lower(),
+                        )
+                    )
+                return 0
+
             if ns.env_cmd == "list":
                 envs = broker.registry.list_environments()
                 if ns.as_json:
@@ -523,6 +578,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 print(doctor.render_text(report))
             return 0
+
+        if ns.command == "validate":
+            from labenv.core.validator_cli import render_validation_text, validate_target
+
+            vreport = validate_target(ns.target, run_healthcheck=ns.run_healthcheck)
+            if ns.as_json:
+                print(json.dumps(vreport.to_dict(), ensure_ascii=False))
+            else:
+                print(render_validation_text(vreport))
+                print(
+                    i18n.t(
+                        "cli.validate.summary",
+                        status="OK" if vreport.ok else "FAIL",
+                        tier=vreport.integration_tier if vreport.integration_tier is not None else "-",
+                        count=len(vreport.issues),
+                    )
+                )
+            return 0 if vreport.ok else 1
 
         if ns.command == "inspect-host":
             pythons = broker.resolver.inspect_host_pythons()

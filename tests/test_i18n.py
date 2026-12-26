@@ -258,3 +258,48 @@ def test_multilingual_readmes_exist_zero_emoji_and_valid_links() -> None:
                 continue
             target_path = (page.parent / target.split("#", 1)[0]).resolve()
             assert target_path.exists(), f"Broken link '{target}' in {page} -> {target_path}"
+
+
+def test_multilingual_integration_standards_exist_zero_emoji_and_valid_links() -> None:
+    pages = [
+        REPO_ROOT / "INTEGRATION_STANDARD.md",
+        REPO_ROOT / "docs" / "INTEGRATION_STANDARD.zh-TW.md",
+        REPO_ROOT / "docs" / "INTEGRATION_STANDARD.zh-CN.md",
+        REPO_ROOT / "docs" / "INTEGRATION_STANDARD.ja.md",
+        REPO_ROOT / "docs" / "INTEGRATION_STANDARD.ko.md",
+        REPO_ROOT / "docs" / "INTEGRATION_STANDARD.de.md",
+        REPO_ROOT / "docs" / "INTEGRATION_STANDARD.fr.md",
+    ]
+    for page in pages:
+        assert page.is_file(), f"Missing localized spec: {page}"
+        text = page.read_text(encoding="utf-8")
+        assert not _EMOJI_RE.findall(text), f"Emoji found in {page}"
+        assert "/home/antigravity" not in text, f"Local absolute path leaked in {page}"
+        for keyword in ("labenv validate", "optional_dependencies", "LABENV_APP_DATA_DIR", "MUST"):
+            assert keyword in text, f"Missing '{keyword}' in {page}"
+        for target in _MD_LINK_RE.findall(text):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            target_path = (page.parent / target.split("#", 1)[0]).resolve()
+            assert target_path.exists(), f"Broken link '{target}' in {page} -> {target_path}"
+
+
+def test_no_contradictory_readonly_or_tier_labels_in_envs_tabs() -> None:
+    forbidden_readonly = (
+        "read-only",
+        "唯讀",
+        "只读",
+        "読み取り専用",
+        "읽기 전용",
+        "schreibgeschützt",
+        "lecture seule",
+    )
+    for code in SUPPORTED_LOCALES:
+        data = load_locale_catalog(code)
+        for key in ("envs.tab.host", "envs.scan_host_btn", "vm.task.scan_host"):
+            val = data[key].lower()
+            for term in forbidden_readonly:
+                assert term not in val, f"Contradictory '{term}' in {code}.{key}: {data[key]!r}"
+        for key in ("envs.tab.venv_pkgs", "envs.tab.claims", "envs.tab.host"):
+            assert "tier " not in data[key].lower(), f"Tier code leaked in {code}.{key}: {data[key]!r}"
+

@@ -153,7 +153,7 @@ labenv/
 
 기존 연구실 스크립트나 새 도구를 LabEnv에 연결하여 의존성 이관과 제어형 업데이트를 활용하려면 아래 규격서와 체크리스트를 참고하세요.
 
-- **[INTEGRATION_STANDARD.md](../INTEGRATION_STANDARD.md)** (Tier 1 무수정 단일 파일 기준, Tier 2 표준 `labenv.manifest.json` 및 `LABENV_APP_DATA_DIR` 격리, Tier 3 `--labenv-healthcheck` 및 `checksums.txt` 모범 사례)
+- **[INTEGRATION_STANDARD.ko.md](INTEGRATION_STANDARD.ko.md)** (Tier 1 무수정 단일 파일 기준, Tier 2 표준 `labenv.manifest.json` 및 `LABENV_APP_DATA_DIR` 격리, Tier 3 `--labenv-healthcheck` 및 `checksums.txt` 모범 사례)
 
 ---
 

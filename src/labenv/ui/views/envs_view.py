@@ -28,7 +28,11 @@ from labenv.core.elevated import (
     run_elevated_package_action,
     run_system_package_batch_uninstall,
 )
-from labenv.core.errors import DependencyConflictError, VersionDriftConfirmationRequired
+from labenv.core.errors import (
+    DependencyConflictError,
+    EnvNotFoundError,
+    VersionDriftConfirmationRequired,
+)
 from labenv.core.models import (
     AppRequirementStatus,
     EnvRecord,
@@ -46,6 +50,7 @@ from labenv.ui.views.dialogs.elevated_pkg_dialog import (
     ElevatedPackageDialog,
 )
 from labenv.ui.views.dialogs.merge_envs_dialog import MergeEnvsDialog
+from labenv.ui.views.dialogs.remove_env_dialog import RemoveEnvDialog
 from labenv.ui.views.dialogs.scan_dialog import ScanDialog
 
 
@@ -155,6 +160,12 @@ class EnvsView(QWidget):
         self.merge_btn = QPushButton()
         self.merge_btn.clicked.connect(self.open_merge_dialog)
         top.addWidget(self.merge_btn)
+
+        self.remove_btn = QPushButton()
+        self.remove_btn.setObjectName("DangerButton")
+        self.remove_btn.setEnabled(False)
+        self.remove_btn.clicked.connect(self.open_remove_env_dialog)
+        top.addWidget(self.remove_btn)
 
         self.scan_btn = QPushButton()
         self.scan_btn.clicked.connect(self.open_scan_dialog)
@@ -284,6 +295,8 @@ class EnvsView(QWidget):
         self.sync_btn.setIconSize(sz)
         self.merge_btn.setIcon(make_svg_icon("layers", tokens.text_secondary))
         self.merge_btn.setIconSize(sz)
+        self.remove_btn.setIcon(make_svg_icon("trash", tokens.accent_text))
+        self.remove_btn.setIconSize(sz)
         self.refresh_btn.setIcon(make_svg_icon("refresh", tokens.text_secondary))
         self.refresh_btn.setIconSize(sz)
         self.scan_btn.setIcon(make_svg_icon("layers", tokens.text_secondary))
@@ -307,6 +320,7 @@ class EnvsView(QWidget):
         self.adopt_btn.setText(self._t("envs.adopt_btn"))
         self.sync_btn.setText(self._t("envs.sync_btn"))
         self.merge_btn.setText(self._t("envs.merge_btn"))
+        self.remove_btn.setText(self._t("envs.remove_btn"))
         self.refresh_btn.setText(self._t("common.refresh"))
         self.scan_btn.setText(self._t("envs.scan_btn"))
         self.host_elevated_btn.setText(self._t("elevated.btn"))
@@ -401,6 +415,7 @@ class EnvsView(QWidget):
     def _on_env_selected(self) -> None:
         env_id = self.selected_env_id()
         self.sync_btn.setEnabled(env_id is not None)
+        self.remove_btn.setEnabled(env_id is not None)
         if env_id:
             self.vm.load_env_packages(env_id)
 
@@ -656,6 +671,32 @@ class EnvsView(QWidget):
                 req.source_env_id,
                 req.target_env_id,
                 delete_source=req.delete_source,
+            )
+
+    def open_remove_env_dialog(self) -> None:
+        env_id = self.selected_env_id()
+        if not env_id:
+            return
+        try:
+            env = self.vm.broker.registry.get_environment(env_id)
+        except EnvNotFoundError:
+            return
+        bound_apps = [a for a in self.vm.broker.registry.list_apps() if a.env_id == env_id]
+        bound_exts = [e for e in self.vm.broker.registry.list_extensions() if e.env_id == env_id]
+        dlg = RemoveEnvDialog(
+            env,
+            bound_apps,
+            bound_exts,
+            self._tokens,
+            i18n=self._i18n,
+            parent=self,
+        )
+        if dlg.exec() == RemoveEnvDialog.DialogCode.Accepted:
+            req = dlg.build_request()
+            self.vm.remove_environment(
+                req.env_id,
+                delete_files=req.delete_files,
+                unbind_apps=req.unbind_apps,
             )
 
     def open_create_env_dialog(self) -> None:

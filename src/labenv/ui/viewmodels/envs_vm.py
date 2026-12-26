@@ -224,3 +224,30 @@ class EnvsViewModel(QObject):
             on_success=_on_ok,
             on_error=_on_err,
         )
+
+    def remove_environment(
+        self,
+        env_id: str,
+        *,
+        delete_files: bool = False,
+        unbind_apps: bool = False,
+    ) -> str:
+        def _work(_ctx: TaskContext):
+            return self.broker.remove_environment(
+                env_id,
+                delete_files=delete_files,
+                unbind_apps=unbind_apps,
+            )
+
+        def _on_ok(res) -> None:
+            self.status_message.emit(
+                self._t("vm.status.removed_env", env_id=res.env_id)
+            )
+            self.refresh_envs()
+
+        return self.tasks.submit(
+            self._t("vm.task.remove_env", env_id=env_id),
+            _work,
+            on_success=_on_ok,
+            on_error=lambda e: self.error_occurred.emit(str(e)),
+        )

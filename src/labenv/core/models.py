@@ -111,6 +111,7 @@ class DiscoveredManifest:
     extension_api_version: str | None = None
     env_group: str | None = None
     env_group_key: str | None = None
+    optional_dependencies: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

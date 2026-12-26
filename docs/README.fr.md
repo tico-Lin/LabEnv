@@ -153,7 +153,7 @@ labenv/
 
 Pour intégrer des scripts existants ou de nouveaux outils avec transfert de dépendances et mises à jour contrôlées, consultez la spécification complète et la liste de contrôle :
 
-- **[INTEGRATION_STANDARD.md](../INTEGRATION_STANDARD.md)** (couvre le seuil Tier 1 sans modification, le Tier 2 standardisé `labenv.manifest.json` et l'isolation `LABENV_APP_DATA_DIR`, ainsi que les bonnes pratiques Tier 3 `--labenv-healthcheck` et `checksums.txt`)
+- **[INTEGRATION_STANDARD.fr.md](INTEGRATION_STANDARD.fr.md)** (couvre le seuil Tier 1 sans modification, le Tier 2 standardisé `labenv.manifest.json` et l'isolation `LABENV_APP_DATA_DIR`, ainsi que les bonnes pratiques Tier 3 `--labenv-healthcheck` et `checksums.txt`)
 
 ---
 

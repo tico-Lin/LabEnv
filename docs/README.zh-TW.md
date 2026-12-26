@@ -153,7 +153,7 @@ labenv/
 
 若要讓實驗室現有腳本或新建工具掛載至 LabEnv 執行、轉移依賴與自動受控更新，請參閱完整規格書與逐項檢核表：
 
-- **[INTEGRATION_STANDARD.md](../INTEGRATION_STANDARD.md)**（涵蓋 Tier 1 零修改單檔門檻、Tier 2 標準化 `labenv.manifest.json` 與 `LABENV_APP_DATA_DIR` 隔離、Tier 3 `--labenv-healthcheck` 與 `checksums.txt` 最佳實踐）
+- **[INTEGRATION_STANDARD.zh-TW.md](INTEGRATION_STANDARD.zh-TW.md)**（涵蓋 Tier 1 零修改單檔門檻、Tier 2 標準化 `labenv.manifest.json` 與 `LABENV_APP_DATA_DIR` 隔離、Tier 3 `--labenv-healthcheck` 與 `checksums.txt` 最佳實踐）
 
 ---
 

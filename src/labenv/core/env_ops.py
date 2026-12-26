@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Sequence
 
 from labenv.core.errors import (
@@ -27,17 +28,27 @@ class MergeResult:
     source_deleted: bool
 
 
-def _assert_env_idle(broker, env_id: str) -> None:
+@dataclass(frozen=True)
+class RemoveEnvResult:
+    env_id: str
+    venv_path: Path
+    is_managed: bool
+    files_deleted: bool
+    unbound_apps: tuple[str, ...]
+    unbound_extensions: tuple[str, ...]
+
+
+def _assert_env_idle(broker, env_id: str, *, action: str = "merge") -> None:
     for app in broker.registry.list_apps():
         if app.env_id == env_id and broker.active_processes.is_app_running(app.app_id):
             raise ResourceBusyError(
-                f"Cannot merge environment '{env_id}': micro-app '{app.app_id}' is currently running."
+                f"Cannot {action} environment '{env_id}': app '{app.app_id}' is currently running."
             )
     for ext in broker.registry.list_extensions():
         if ext.env_id == env_id and ext.parent_app_id:
             if broker.active_processes.is_app_running(ext.parent_app_id):
                 raise ResourceBusyError(
-                    f"Cannot merge environment '{env_id}': parent app '{ext.parent_app_id}' "
+                    f"Cannot {action} environment '{env_id}': parent app '{ext.parent_app_id}' "
                     f"of extension '{ext.ext_id}' is currently running."
                 )
 
@@ -152,4 +163,44 @@ def merge_environments(
             claims_moved=claims_moved,
             packages_changed=packages_changed,
             source_deleted=source_deleted,
+        )
+
+
+def remove_environment(
+    broker,
+    env_id: str,
+    *,
+    delete_files: bool = False,
+    unbind_apps: bool = False,
+) -> RemoveEnvResult:
+    """Safely remove a virtual environment from LabEnv (and optionally from disk).
+
+    Guarantees:
+    1. Strictly enforces physical self-isolation (blocks LabEnv's own runtime).
+    2. Blocks removal with ResourceBusyError if any bound app/extension is running.
+    3. Blocks removal listing affected app_id/ext_id when bindings exist and unbind_apps=False;
+       when unbind_apps=True, removes bindings, claims, and environment row in one SQLite tx.
+    4. Only deletes the physical directory via rmtree_windows_safe when delete_files=True.
+    """
+    env_rec = broker.registry.get_environment(env_id)
+    assert_isolated_from_self_runtime(env_rec.venv_path)
+    _assert_env_idle(broker, env_id, action="remove")
+
+    with broker.locks.env_lock(env_id):
+        unbound_apps, unbound_exts = broker.registry.remove_environment_atomic(
+            env_id,
+            unbind_apps=unbind_apps,
+        )
+        files_deleted = False
+        if delete_files and env_rec.venv_path.is_dir():
+            rmtree_windows_safe(env_rec.venv_path)
+            files_deleted = True
+
+        return RemoveEnvResult(
+            env_id=env_id,
+            venv_path=env_rec.venv_path,
+            is_managed=env_rec.is_managed,
+            files_deleted=files_deleted,
+            unbound_apps=unbound_apps,
+            unbound_extensions=unbound_exts,
         )

@@ -111,6 +111,23 @@ class LabEnvBroker:
             cancel_token=cancel_token,
         )
 
+    def remove_environment(
+        self,
+        env_id: str,
+        *,
+        delete_files: bool = False,
+        unbind_apps: bool = False,
+    ):
+        """Safely remove an environment from LabEnv (and optionally delete its directory)."""
+        from labenv.core.env_ops import remove_environment as _remove_env
+
+        return _remove_env(
+            self,
+            env_id,
+            delete_files=delete_files,
+            unbind_apps=unbind_apps,
+        )
+
     # ------------------------------------------------------------------
     # Centralized Virtual Environment Lifecycle
     # ------------------------------------------------------------------

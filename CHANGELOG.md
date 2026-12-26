@@ -7,7 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+- **Safe Environment Removal Lifecycle** (`labenv.core.env_ops`, `labenv.core.registry`, `labenv.core.broker`, `cli.py`, `EnvsView`, `RemoveEnvDialog`):
+  - Added `remove_environment(broker, env_id, *, delete_files=False, unbind_apps=False)` with self-isolation guard, `ActiveProcessTracker` busy check (`ResourceBusyError`), bound app/extension blocking, atomic SQLite unbind + delete, and Windows-safe directory removal only when `delete_files=True`.
+  - Added `labenv env remove <env_id> [--delete-files] [--unbind-apps] [--json]` CLI command and `Remove Env` GUI button (`DangerButton`, `trash` icon) with `RemoveEnvDialog` (defaults `delete_files` to `True` for managed envs and `False` for external imported envs).
+- **Full PEP 723 `[tool.labenv]` Parsing & `optional_dependencies`** (`labenv.core.manifest`, `labenv.core.models`):
+  - Added `Pep723Metadata` and `parse_pep723_full()` (keeping `parse_pep723_metadata()` backwards-compatible as a 4-tuple wrapper) to parse `schema_version`, `app_id`, `display_name`, `version`, `cwd_policy`, `github_repo`, `healthcheck_args`, `preserve_paths`, `extension_api_version`, `optional_dependencies`, `env_group`, and `env_group_key`, automatically promoting single-file scripts to Tier 2 or Tier 3.
+  - Added `optional_dependencies` (`dict[str, list[str]]` or `list[str]` normalized to `"default"`) support in `labenv.manifest.json`, `pyproject.toml`, and PEP 723 `[tool.labenv]`.
+- **`labenv validate` Contract Validator** (`labenv.core.validator_cli`, `cli.py`):
+  - Zero-Qt validator supporting `--json` and `--run-healthcheck` (3s timeout, JSON schema check for `status`, `app_id`, `version`), plus AST checks for unguarded top-level third-party imports before `--labenv-healthcheck` (`FAIL` with line number), unguarded runtime `pip install` outside `LABENV_MANAGED` (`WARN`), and hardcoded home paths without `LABENV_APP_DATA_DIR` (`WARN`).
+
+### Changed
+- **7-Language UI Terminology Overhaul** (`src/labenv/core/locales/*.json`):
+  - Removed contradictory `"Read-Only"` / `"唯讀"` / `"只读"` labels from system Python tabs and actions, removed `Tier 1/2/3` codes from `EnvsView` package tabs, and replaced internal/bureaucratic phrasing with clear, consistent terms across all 7 languages.
+- **Human + LLM 7-Language Integration Standard (`v2.0.0`)**:
+  - Rewrote root `INTEGRATION_STANDARD.md` in English and added 6 localized specs (`docs/INTEGRATION_STANDARD.{zh-TW,zh-CN,ja,ko,de,fr}.md`) featuring RFC 2119 quick contracts, Field Support Matrix, healthcheck ordering rule, legacy config migration rule, `optional_dependencies`, and `labenv validate <path> --json`.
+  - Updated all 6 `docs/README.*.md` files to link directly to their corresponding language specification.
+
 
 ## [0.2.2] - 2026-12-26
 

@@ -153,7 +153,7 @@ labenv/
 
 既存スクリプトや新規ツールを LabEnv にマウントし、依存関係移行や制御付きアップデートを活用するための詳細仕様とチェックリストは以下を参照してください。
 
-- **[INTEGRATION_STANDARD.md](../INTEGRATION_STANDARD.md)**（Tier 1 無修正単一ファイル基準、Tier 2 標準化 `labenv.manifest.json`・`LABENV_APP_DATA_DIR` 隔離、Tier 3 `--labenv-healthcheck`・`checksums.txt` ベストプラクティス）
+- **[INTEGRATION_STANDARD.ja.md](INTEGRATION_STANDARD.ja.md)**（Tier 1 無修正単一ファイル基準、Tier 2 標準化 `labenv.manifest.json`・`LABENV_APP_DATA_DIR` 隔離、Tier 3 `--labenv-healthcheck`・`checksums.txt` ベストプラクティス）
 
 ---
 

@@ -353,6 +353,72 @@ class Registry:
                     f"Cannot delete environment '{env_id}' while apps or extensions are still bound to it."
                 ) from exc
 
+    def remove_environment_atomic(
+        self,
+        env_id: str,
+        *,
+        unbind_apps: bool = False,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Atomically remove an environment row, optionally unbinding apps and extensions first."""
+        with self._write_tx() as conn:
+            existing = conn.execute(
+                "SELECT env_id FROM environments WHERE env_id = ?", (env_id,)
+            ).fetchone()
+            if existing is None:
+                raise EnvNotFoundError(f"Environment '{env_id}' is not registered.")
+
+            bound_apps = [
+                r["app_id"]
+                for r in conn.execute(
+                    "SELECT app_id FROM apps WHERE env_id = ? ORDER BY app_id",
+                    (env_id,),
+                ).fetchall()
+            ]
+            bound_exts = [
+                r["ext_id"]
+                for r in conn.execute(
+                    "SELECT ext_id FROM extensions WHERE env_id = ? ORDER BY ext_id",
+                    (env_id,),
+                ).fetchall()
+            ]
+            if (bound_apps or bound_exts) and not unbind_apps:
+                details: list[str] = []
+                if bound_apps:
+                    details.append(f"apps={bound_apps}")
+                if bound_exts:
+                    details.append(f"extensions={bound_exts}")
+                raise ValidationError(
+                    f"Cannot remove environment '{env_id}' while bindings still exist "
+                    f"({', '.join(details)}). Pass unbind_apps=True to unbind them first."
+                )
+
+            if unbind_apps:
+                all_exts: set[str] = set(bound_exts)
+                for app_id in bound_apps:
+                    child_exts = conn.execute(
+                        "SELECT ext_id FROM extensions WHERE parent_app_id = ?",
+                        (app_id,),
+                    ).fetchall()
+                    all_exts.update(r["ext_id"] for r in child_exts)
+
+                conn.execute("DELETE FROM requirement_claims WHERE env_id = ?", (env_id,))
+                for app_id in bound_apps:
+                    conn.execute(
+                        "DELETE FROM requirement_claims WHERE owner_type = 'app' AND owner_id = ?",
+                        (app_id,),
+                    )
+                for ext_id in all_exts:
+                    conn.execute(
+                        "DELETE FROM requirement_claims "
+                        "WHERE owner_type = 'extension' AND owner_id = ?",
+                        (ext_id,),
+                    )
+                conn.execute("DELETE FROM extensions WHERE env_id = ?", (env_id,))
+                conn.execute("DELETE FROM apps WHERE env_id = ?", (env_id,))
+
+            conn.execute("DELETE FROM environments WHERE env_id = ?", (env_id,))
+            return tuple(bound_apps), tuple(bound_exts)
+
     def transfer_environment_bindings(
         self,
         source_env_id: str,

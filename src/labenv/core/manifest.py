@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from labenv.core.errors import ValidationError
@@ -41,6 +42,28 @@ PEP723_REGEX = re.compile(
 )
 
 
+@dataclass(frozen=True)
+class Pep723Metadata:
+    """Full parsed PEP 723 inline script metadata including optional [tool.labenv]."""
+
+    requires_python: str | None = None
+    dependencies: tuple[str, ...] = ()
+    optional_dependencies: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    schema_version: int | None = None
+    app_id: str | None = None
+    display_name: str | None = None
+    version: str | None = None
+    cwd_policy: CwdPolicy | None = None
+    github_repo: str | None = None
+    preserve_paths: tuple[str, ...] = ()
+    healthcheck_args: tuple[str, ...] = ()
+    extension_api_version: str | None = None
+    env_group: str | None = None
+    env_group_key: str | None = None
+    has_tool_labenv: bool = False
+    has_pep723_block: bool = False
+
+
 def _validate_optional_group(
     raw_group: object, raw_key: object
 ) -> tuple[str | None, str | None]:
@@ -57,14 +80,54 @@ def _validate_optional_group(
     return env_group, env_group_key
 
 
-def parse_pep723_metadata(
-    script_path: Path,
-) -> tuple[str | None, list[str], str | None, str | None]:
-    """Extract (requires_python, dependencies, env_group, env_group_key) from PEP 723 metadata."""
+def _parse_optional_dependencies(
+    raw_opt: object, source_path: Path
+) -> dict[str, tuple[str, ...]]:
+    """Parse optional_dependencies as either dict[str, list[str]] or list[str]."""
+    if raw_opt is None:
+        return {}
+    if isinstance(raw_opt, list):
+        specs = tuple(parse_requirement_spec(str(item))[1] for item in raw_opt)
+        return {"default": specs} if specs else {}
+    if isinstance(raw_opt, dict):
+        result: dict[str, tuple[str, ...]] = {}
+        for key, items in raw_opt.items():
+            group_name = re.sub(r"[-_.]+", "-", str(key).strip().lower()).strip("-")
+            if not group_name:
+                raise ValidationError(
+                    f"Empty optional_dependencies group name in '{source_path}'."
+                )
+            if not isinstance(items, list):
+                raise ValidationError(
+                    f"optional_dependencies['{key}'] in '{source_path}' must be a list."
+                )
+            result[group_name] = tuple(parse_requirement_spec(str(item))[1] for item in items)
+        return result
+    raise ValidationError(
+        f"'optional_dependencies' in '{source_path}' must be a list or mapping of lists."
+    )
+
+
+def _compute_tier(
+    *,
+    app_id: str | None,
+    version: str | None,
+    healthcheck_args: tuple[str, ...],
+    github_repo: str | None,
+) -> int:
+    if not app_id:
+        return 1
+    if version and healthcheck_args and github_repo:
+        return 3
+    return 2
+
+
+def parse_pep723_full(script_path: Path) -> Pep723Metadata:
+    """Parse full PEP 723 inline script metadata including [tool.labenv] fields."""
     text = script_path.read_text(encoding="utf-8", errors="replace")
     matches = [m for m in PEP723_REGEX.finditer(text) if m.group("type") == "script"]
     if not matches:
-        return None, [], None, None
+        return Pep723Metadata()
     if len(matches) > 1:
         raise ValidationError(f"Multiple PEP 723 '# /// script' blocks found in '{script_path}'.")
 
@@ -77,24 +140,125 @@ def parse_pep723_metadata(
         else:
             lines.append(line)
 
-    data = tomllib.loads("".join(lines))
+    try:
+        data = tomllib.loads("".join(lines))
+    except tomllib.TOMLDecodeError as exc:
+        raise ValidationError(
+            f"Invalid TOML inside PEP 723 block in '{script_path}': {exc}"
+        ) from exc
+
     requires_py = data.get("requires-python")
     raw_deps = data.get("dependencies", [])
     if not isinstance(raw_deps, list):
         raise ValidationError(f"PEP 723 dependencies in '{script_path}' must be a list.")
-    deps = [parse_requirement_spec(str(item))[1] for item in raw_deps]
+    deps = tuple(parse_requirement_spec(str(item))[1] for item in raw_deps)
+
     tool_cfg = data.get("tool", {}) if isinstance(data.get("tool"), dict) else {}
-    labenv_cfg = tool_cfg.get("labenv", {}) if isinstance(tool_cfg.get("labenv"), dict) else {}
+    raw_labenv = tool_cfg.get("labenv")
+    has_tool_labenv = isinstance(raw_labenv, dict)
+    labenv_cfg = raw_labenv if isinstance(raw_labenv, dict) else {}
+
+    schema_ver_raw = labenv_cfg.get("schema_version")
+    schema_version: int | None = None
+    if schema_ver_raw is not None:
+        if schema_ver_raw != 1:
+            raise ValidationError(
+                f"Unsupported [tool.labenv].schema_version '{schema_ver_raw}' in '{script_path}'."
+            )
+        schema_version = int(schema_ver_raw)
+
+    raw_app_id = labenv_cfg.get("app_id")
+    app_id = (
+        validate_kebab_id(str(raw_app_id), field_name="app_id")
+        if raw_app_id is not None and str(raw_app_id).strip()
+        else None
+    )
+    raw_display_name = labenv_cfg.get("display_name")
+    display_name = (
+        str(raw_display_name).strip()
+        if raw_display_name is not None and str(raw_display_name).strip()
+        else None
+    )
+    raw_version = labenv_cfg.get("version")
+    version = (
+        validate_semver(str(raw_version))
+        if raw_version is not None and str(raw_version).strip()
+        else None
+    )
+    raw_cwd = labenv_cfg.get("cwd_policy")
+    cwd_policy: CwdPolicy | None = None
+    if raw_cwd is not None and str(raw_cwd).strip():
+        cwd_val = str(raw_cwd).strip()
+        if cwd_val not in ("caller", "app_root"):
+            raise ValidationError(
+                f"Invalid [tool.labenv].cwd_policy '{cwd_val}' in '{script_path}'."
+            )
+        cwd_policy = cwd_val  # type: ignore[assignment]
+
+    github_repo = validate_github_repo(labenv_cfg.get("github_repo"))
+
+    raw_hc = labenv_cfg.get("healthcheck_args")
+    hc_args: tuple[str, ...] = ()
+    if raw_hc is not None:
+        if not isinstance(raw_hc, list):
+            raise ValidationError(
+                f"[tool.labenv].healthcheck_args in '{script_path}' must be a list."
+            )
+        hc_args = tuple(str(a) for a in raw_hc)
+
+    raw_preserve = labenv_cfg.get("preserve_paths", [])
+    if not isinstance(raw_preserve, list):
+        raise ValidationError(
+            f"[tool.labenv].preserve_paths in '{script_path}' must be a list."
+        )
+    preserve_paths = tuple(str(p) for p in raw_preserve)
+
+    raw_ext_api = labenv_cfg.get("extension_api_version")
+    extension_api_version = (
+        str(raw_ext_api).strip()
+        if raw_ext_api is not None and str(raw_ext_api).strip()
+        else None
+    )
+
+    opt_deps = _parse_optional_dependencies(
+        labenv_cfg.get("optional_dependencies"), script_path
+    )
     env_group, env_group_key = _validate_optional_group(
         labenv_cfg.get("env_group"), labenv_cfg.get("env_group_key")
     )
-    return (str(requires_py) if requires_py else None), deps, env_group, env_group_key
+
+    return Pep723Metadata(
+        requires_python=str(requires_py) if requires_py else None,
+        dependencies=deps,
+        optional_dependencies=opt_deps,
+        schema_version=schema_version,
+        app_id=app_id,
+        display_name=display_name,
+        version=version,
+        cwd_policy=cwd_policy,
+        github_repo=github_repo,
+        preserve_paths=preserve_paths,
+        healthcheck_args=hc_args,
+        extension_api_version=extension_api_version,
+        env_group=env_group,
+        env_group_key=env_group_key,
+        has_tool_labenv=has_tool_labenv,
+        has_pep723_block=True,
+    )
+
+
+def parse_pep723_metadata(
+    script_path: Path,
+) -> tuple[str | None, list[str], str | None, str | None]:
+    """Extract (requires_python, dependencies, env_group, env_group_key) from PEP 723 metadata."""
+    meta = parse_pep723_full(script_path)
+    return meta.requires_python, list(meta.dependencies), meta.env_group, meta.env_group_key
 
 
 def parse_pep723_script(script_path: Path) -> tuple[str | None, list[str]]:
     """Extract (requires_python, dependencies) from PEP 723 inline metadata if present."""
-    req_py, deps, _grp, _key = parse_pep723_metadata(script_path)
-    return req_py, deps
+    meta = parse_pep723_full(script_path)
+    return meta.requires_python, list(meta.dependencies)
 
 
 def parse_requirements_txt(req_file: Path, *, _visited: set[Path] | None = None) -> list[str]:
@@ -157,6 +321,7 @@ def _parse_manifest_json(manifest_path: Path) -> DiscoveredManifest:
     if not isinstance(raw_deps, list):
         raise ValidationError(f"'dependencies' in '{manifest_path}' must be a list.")
     deps = tuple(parse_requirement_spec(str(d))[1] for d in raw_deps)
+    opt_deps = _parse_optional_dependencies(raw.get("optional_dependencies"), manifest_path)
 
     preserve = tuple(str(p) for p in raw.get("preserve_paths", []))
 
@@ -170,7 +335,12 @@ def _parse_manifest_json(manifest_path: Path) -> DiscoveredManifest:
     )
 
     # Tier 3 (Optimal) requires explicit healthcheck contract in addition to Tier 2.
-    tier = 3 if (hc_args and version and github_repo) else 2
+    tier = _compute_tier(
+        app_id=app_id,
+        version=version,
+        healthcheck_args=hc_args,
+        github_repo=github_repo,
+    )
 
     return DiscoveredManifest(
         install_root=canonicalize_path(manifest_path.parent),
@@ -191,6 +361,7 @@ def _parse_manifest_json(manifest_path: Path) -> DiscoveredManifest:
         extension_api_version=raw.get("extension_api_version"),
         env_group=env_group,
         env_group_key=env_group_key,
+        optional_dependencies=opt_deps,
     )
 
 
@@ -204,6 +375,9 @@ def _parse_pyproject_toml(pyproject_path: Path) -> DiscoveredManifest | None:
     deps = tuple(parse_requirement_spec(str(d))[1] for d in raw_deps) if isinstance(raw_deps, list) else ()
     version = validate_semver(project.get("version")) if project.get("version") else None
     requires_python = project.get("requires-python")
+    proj_opt_deps = _parse_optional_dependencies(
+        project.get("optional-dependencies"), pyproject_path
+    )
 
     if labenv_cfg is not None:
         app_id = validate_kebab_id(labenv_cfg.get("app_id", ""), field_name="app_id")
@@ -223,7 +397,18 @@ def _parse_pyproject_toml(pyproject_path: Path) -> DiscoveredManifest | None:
         env_group, env_group_key = _validate_optional_group(
             labenv_cfg.get("env_group"), labenv_cfg.get("env_group_key")
         )
-        tier = 3 if (hc_args and version and github_repo) else 2
+        labenv_opt_raw = labenv_cfg.get("optional_dependencies")
+        opt_deps = (
+            _parse_optional_dependencies(labenv_opt_raw, pyproject_path)
+            if labenv_opt_raw is not None
+            else proj_opt_deps
+        )
+        tier = _compute_tier(
+            app_id=app_id,
+            version=version,
+            healthcheck_args=hc_args,
+            github_repo=github_repo,
+        )
 
         return DiscoveredManifest(
             install_root=canonicalize_path(pyproject_path.parent),
@@ -244,6 +429,7 @@ def _parse_pyproject_toml(pyproject_path: Path) -> DiscoveredManifest | None:
             extension_api_version=labenv_cfg.get("extension_api_version"),
             env_group=env_group,
             env_group_key=env_group_key,
+            optional_dependencies=opt_deps,
         )
 
     # Plain pyproject.toml without [tool.labenv] -> Tier 1 directory discovery.
@@ -264,6 +450,7 @@ def _parse_pyproject_toml(pyproject_path: Path) -> DiscoveredManifest | None:
         cwd_policy="caller",
         dependencies=deps,
         dependency_source="pyproject" if deps else "manual",
+        optional_dependencies=proj_opt_deps,
     )
 
 
@@ -284,13 +471,15 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
 
     Precedence:
     1. If target is a single .py file:
-       - Bind directly as Tier 1 zero-modification single-file script (with PEP 723
-         inline dependency extraction if present). Never requires modifying the script.
+       - Parse PEP 723 inline metadata (including optional [tool.labenv]).
+       - Plain script / deps-only PEP 723 -> Tier 1 (zero-modification).
+       - [tool.labenv] with app_id -> Tier 2.
+       - [tool.labenv] with app_id + version + healthcheck_args + github_repo -> Tier 3.
     2. If target is a directory:
        - labenv.manifest.json (Tier 2/3)
        - pyproject.toml [tool.labenv] (Tier 2/3)
        - pyproject.toml [project] (Tier 1)
-       - Fallback directory with requirements.txt + inferred entrypoint (Tier 1)
+       - Fallback directory with requirements.txt or entry PEP 723 + inferred entrypoint
     """
     canonical = canonicalize_path(target_path)
     if not canonical.exists():
@@ -301,22 +490,34 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
             raise ValidationError(
                 f"Single-file target '{canonical}' must be a Python (.py) script."
             )
-        req_py, pep723_deps, env_group, env_group_key = parse_pep723_metadata(canonical)
-        source: ClaimSource = "pep723" if pep723_deps else "manual"
+        meta = parse_pep723_full(canonical)
+        source: ClaimSource = "pep723" if meta.dependencies else "manual"
+        tier = _compute_tier(
+            app_id=meta.app_id,
+            version=meta.version,
+            healthcheck_args=meta.healthcheck_args,
+            github_repo=meta.github_repo,
+        )
         return DiscoveredManifest(
             install_root=canonical.parent,
             is_single_file=True,
             entry_type="script",
             entry_target=canonical.name,
-            integration_tier=1,
-            app_id=None,
-            display_name=canonical.stem,
-            requires_python=req_py,
-            cwd_policy="caller",
-            dependencies=tuple(pep723_deps),
+            integration_tier=tier,
+            app_id=meta.app_id,
+            display_name=meta.display_name or meta.app_id or canonical.stem,
+            version=meta.version,
+            requires_python=meta.requires_python,
+            cwd_policy=meta.cwd_policy or "caller",
+            dependencies=meta.dependencies,
             dependency_source=source,
-            env_group=env_group,
-            env_group_key=env_group_key,
+            github_repo=meta.github_repo,
+            preserve_paths=meta.preserve_paths,
+            healthcheck_args=meta.healthcheck_args,
+            extension_api_version=meta.extension_api_version,
+            env_group=meta.env_group,
+            env_group_key=meta.env_group_key,
+            optional_dependencies=meta.optional_dependencies,
         )
 
     # Directory target.
@@ -340,32 +541,44 @@ def discover_target(target_path: Path | str) -> DiscoveredManifest:
     req_file = canonical / "requirements.txt"
     deps: tuple[str, ...] = ()
     dep_source: ClaimSource = "manual"
-    env_group: str | None = None
-    env_group_key: str | None = None
+    meta = Pep723Metadata()
     if req_file.is_file():
         deps = tuple(parse_requirements_txt(req_file))
         dep_source = "requirements_txt" if deps else "manual"
     else:
         entry_file = canonical / entry_target
         if entry_file.is_file():
-            _, pep723_deps, env_group, env_group_key = parse_pep723_metadata(entry_file)
-            if pep723_deps:
-                deps = tuple(pep723_deps)
+            meta = parse_pep723_full(entry_file)
+            if meta.dependencies:
+                deps = meta.dependencies
                 dep_source = "pep723"
 
+    tier = _compute_tier(
+        app_id=meta.app_id,
+        version=meta.version,
+        healthcheck_args=meta.healthcheck_args,
+        github_repo=meta.github_repo,
+    )
     return DiscoveredManifest(
         install_root=canonical,
         is_single_file=False,
         entry_type=entry_type,
         entry_target=entry_target,
-        integration_tier=1,
-        app_id=None,
-        display_name=canonical.name,
-        cwd_policy="caller",
+        integration_tier=tier,
+        app_id=meta.app_id,
+        display_name=meta.display_name or meta.app_id or canonical.name,
+        version=meta.version,
+        requires_python=meta.requires_python,
+        cwd_policy=meta.cwd_policy or "caller",
         dependencies=deps,
         dependency_source=dep_source,
-        env_group=env_group,
-        env_group_key=env_group_key,
+        github_repo=meta.github_repo,
+        preserve_paths=meta.preserve_paths,
+        healthcheck_args=meta.healthcheck_args,
+        extension_api_version=meta.extension_api_version,
+        env_group=meta.env_group,
+        env_group_key=meta.env_group_key,
+        optional_dependencies=meta.optional_dependencies,
     )
 
 

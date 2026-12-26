@@ -153,7 +153,7 @@ labenv/
 
 Um bestehende Laborskripte oder neue Werkzeuge mit Abhängigkeitsübertragung und kontrollierten Updates an LabEnv anzubinden, beachten Sie die vollständige Spezifikation und Checkliste:
 
-- **[INTEGRATION_STANDARD.md](../INTEGRATION_STANDARD.md)** (umfasst Tier 1 ohne Codeänderung, Tier 2 mit `labenv.manifest.json` und `LABENV_APP_DATA_DIR`-Isolation sowie Tier 3 mit `--labenv-healthcheck` und `checksums.txt`)
+- **[INTEGRATION_STANDARD.de.md](INTEGRATION_STANDARD.de.md)** (umfasst Tier 1 ohne Codeänderung, Tier 2 mit `labenv.manifest.json` und `LABENV_APP_DATA_DIR`-Isolation sowie Tier 3 mit `--labenv-healthcheck` und `checksums.txt`)
 
 ---
 
