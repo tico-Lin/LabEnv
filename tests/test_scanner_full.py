@@ -352,3 +352,189 @@ def test_deep_list_packages_system_python_merges_global_and_user_site(
     assert by_pair[("numpy", "global")] == "2.1.0"
     assert by_pair[("black", "user_site")] == "24.10.0"
 
+
+def test_full_scan_phase_order_system_and_tools_before_quick_and_deep(
+    tmp_path: Path, monkeypatch
+) -> None:
+    drive = tmp_path / "drive_c"
+    quick_dir = drive / "quick_projects"
+    quick_venv = quick_dir / "app" / ".venv"
+    quick_venv.mkdir(parents=True)
+    (quick_venv / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+
+    deep_venv = drive / "other" / "deep" / ".venv"
+    deep_venv.mkdir(parents=True)
+    (deep_venv / "pyvenv.cfg").write_text("version = 3.12.1\n", encoding="utf-8")
+
+    # Depth 6 from drive_c should be found by default; depth 7 should be skipped by default.
+    d6 = drive / "l1" / "l2" / "l3" / "l4" / "l5" / ".venv"
+    d6.mkdir(parents=True)
+    (d6 / "pyvenv.cfg").write_text("version = 3.12.6\n", encoding="utf-8")
+
+    d7 = drive / "m1" / "m2" / "m3" / "m4" / "m5" / "m6" / ".venv"
+    d7.mkdir(parents=True)
+    (d7 / "pyvenv.cfg").write_text("version = 3.12.7\n", encoding="utf-8")
+
+    fake_sys = scanner.ScannedEnv(
+        path=str(tmp_path / "sys_py"),
+        python_version="3.12.8",
+        disk_bytes=0,
+        broken=False,
+        kind="system_python",
+        source="fixed_path",
+        executable=str(tmp_path / "sys_py" / "python"),
+    )
+    fake_tool = scanner.ScannedEnv(
+        path=str(tmp_path / "uv_ruff"),
+        python_version="3.12.8",
+        disk_bytes=0,
+        broken=False,
+        kind="uv_tool",
+        source="uv_tool",
+        tool_name="ruff",
+        tool_version="0.9.0",
+    )
+
+    monkeypatch.setattr(scanner, "discover_system_pythons", lambda **_kw: [fake_sys])
+    monkeypatch.setattr(scanner, "discover_cli_tools", lambda **_kw: [fake_tool])
+    monkeypatch.setattr(scanner, "get_fixed_drives", lambda **_kw: [drive])
+    monkeypatch.setattr(scanner, "quick_scan_roots", lambda **_kw: [quick_dir])
+
+    emitted: list[scanner.ScannedEnv] = []
+    results = scanner.scan_environments(
+        None,
+        mode="full",
+        with_size=False,
+        include_system=True,
+        include_tools=True,
+        on_found=emitted.append,
+    )
+
+    order = [(e.kind, e.source) for e in emitted]
+    assert order[0] == ("system_python", "fixed_path")
+    assert order[1] == ("uv_tool", "uv_tool")
+    assert order[2] == ("venv", "quick_scan")
+    full_indices = [i for i, pair in enumerate(order) if pair == ("venv", "full_scan")]
+    assert full_indices and min(full_indices) > 2
+
+    found_paths = {Path(e.path) for e in results if e.kind == "venv"}
+    assert quick_venv in found_paths
+    assert deep_venv in found_paths
+    assert d6 in found_paths
+    assert d7 not in found_paths
+    # Phase 2 quick root must not be duplicated in Phase 3.
+    assert [Path(e.path) for e in emitted].count(quick_venv) == 1
+
+    # Explicit max_depth=7 overrides the default full-scan depth of 6.
+    deeper = scanner.scan_environments(None, mode="full", max_depth=7, with_size=False)
+    assert d7 in {Path(e.path) for e in deeper}
+
+
+def test_single_scandir_hit_and_stop_without_descending(tmp_path: Path, monkeypatch) -> None:
+    venv_dir = tmp_path / "proj" / ".venv"
+    nested_venv = venv_dir / "nested" / ".venv"
+    nested_venv.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+    (nested_venv / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+
+    conda_dir = tmp_path / "condas" / "bio"
+    (conda_dir / "conda-meta").mkdir(parents=True)
+    nested_conda = conda_dir / "sub" / ".venv"
+    nested_conda.mkdir(parents=True)
+    (nested_conda / "pyvenv.cfg").write_text("version = 3.11.0\n", encoding="utf-8")
+
+    scandir_counts: dict[str, int] = {}
+    orig_scandir = os.scandir
+
+    def _counting_scandir(path):
+        key = str(Path(path))
+        scandir_counts[key] = scandir_counts.get(key, 0) + 1
+        return orig_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", _counting_scandir)
+
+    found = scanner.scan_environments([tmp_path], max_depth=8, with_size=False)
+    found_paths = {Path(e.path) for e in found}
+    assert found_paths == {venv_dir, conda_dir}
+    assert scandir_counts.get(str(venv_dir)) == 1
+    assert scandir_counts.get(str(conda_dir)) == 1
+    assert str(venv_dir / "nested") not in scandir_counts
+    assert str(conda_dir / "sub") not in scandir_counts
+
+
+def test_full_scan_parallel_execution_and_cancellation_thread_safety(
+    tmp_path: Path, monkeypatch
+) -> None:
+    drive = tmp_path / "drive_p"
+    expected_envs: set[Path] = set()
+    for i in range(12):
+        for j in range(2):
+            v = drive / f"branch-{i:02d}" / f"proj-{j}" / ".venv"
+            v.mkdir(parents=True)
+            (v / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+            expected_envs.add(v)
+
+    monkeypatch.setattr(scanner, "get_fixed_drives", lambda **_kw: [drive])
+    monkeypatch.setattr(scanner, "quick_scan_roots", lambda **_kw: [])
+
+    # Full parallel sweep finds all 24 environments uniquely.
+    streamed_all: list[scanner.ScannedEnv] = []
+    results_all = scanner.scan_environments(
+        None,
+        mode="full",
+        with_size=False,
+        on_found=streamed_all.append,
+    )
+    assert len(results_all) == 24
+    assert len(streamed_all) == 24
+    assert {Path(e.path) for e in results_all} == expected_envs
+
+    # Mid-scan cancellation stays thread-safe and keeps consistent partial results.
+    token = CancellationToken()
+    streamed_partial: list[scanner.ScannedEnv] = []
+
+    def _cancel_at_five(item: scanner.ScannedEnv) -> None:
+        streamed_partial.append(item)
+        if len(streamed_partial) >= 5:
+            token.cancel()
+
+    results_partial = scanner.scan_environments(
+        None,
+        mode="full",
+        with_size=False,
+        cancel_token=token,
+        on_found=_cancel_at_five,
+    )
+    assert token.is_cancelled is True
+    assert len(streamed_partial) == len(results_partial)
+    assert 5 <= len(results_partial) < 24
+
+
+def test_custom_scan_inside_appdata_and_program_files_not_pruned(tmp_path: Path) -> None:
+    appdata_root = tmp_path / "AppData"
+    appdata_proj_venv = appdata_root / "Roaming" / "MyTool" / ".venv"
+    appdata_proj_venv.mkdir(parents=True)
+    (appdata_proj_venv / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+
+    appdata_temp_venv = appdata_root / "Local" / "Temp" / "scratch" / ".venv"
+    appdata_temp_venv.mkdir(parents=True)
+    (appdata_temp_venv / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+
+    pf_root = tmp_path / "Program Files"
+    pf_venv = pf_root / "LabSuite" / ".venv"
+    pf_venv.mkdir(parents=True)
+    (pf_venv / "pyvenv.cfg").write_text("version = 3.12.0\n", encoding="utf-8")
+
+    # Custom scan starting directly at AppData finds app venv while pruning Temp.
+    res_appdata = scanner.scan_environments([appdata_root], mode="custom", with_size=False)
+    assert {Path(e.path) for e in res_appdata} == {appdata_proj_venv}
+
+    # Custom scan starting inside Program Files finds venv without pruning ancestor.
+    res_pf = scanner.scan_environments([pf_root / "LabSuite"], mode="custom", with_size=False)
+    assert {Path(e.path) for e in res_pf} == {pf_venv}
+
+    # Scanning the parent directory (tmp_path) still prunes AppData and Program Files.
+    res_parent = scanner.scan_environments([tmp_path], mode="custom", with_size=False)
+    assert res_parent == []
+
+

@@ -22,7 +22,9 @@ import importlib.metadata as importlib_metadata
 import json
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Literal, Mapping, Sequence
@@ -55,15 +57,53 @@ DRIVE_FIXED = 3
 # Anti-hang directory skip list (case-insensitive comparison).
 SKIP_DIRS_LOWER: frozenset[str] = frozenset(
     {
+        # Windows system & large software directories
         "windows",
+        "appdata",
+        "program files",
+        "program files (x86)",
         "programdata",
         "$recycle.bin",
         "system volume information",
         "winsxs",
-        "recovery",
+        "intel",
+        "amd",
+        "nvidia",
+        "nvidia corporation",
         "perflogs",
         "msocache",
+        "recovery",
+        "drivers",
+        "esd",
         "config.msi",
+        "windowsapps",
+        "inetcache",
+        # Large non-Python directories (games, creative suites, caches, VCS, build artifacts)
+        "steam",
+        "steamapps",
+        "epic games",
+        "xboxgames",
+        "riot games",
+        "games",
+        "adobe",
+        "microsoft",
+        "cache",
+        "caches",
+        "code cache",
+        "gpucache",
+        "shadercache",
+        "logs",
+        "crashdumps",
+        "crashreports",
+        ".cargo",
+        ".rustup",
+        ".gradle",
+        ".m2",
+        ".nuget",
+        "vendor",
+        "bower_components",
+        "dist",
+        "build",
         "node_modules",
         ".git",
         ".hg",
@@ -84,9 +124,6 @@ SKIP_DIRS_LOWER: frozenset[str] = frozenset(
         "run",
         "snap",
         "lost+found",
-        "windowsapps",
-        "inetcache",
-        "crashdumps",
         "docker",
         "target",
     }
@@ -170,15 +207,17 @@ def _should_skip_entry(entry: os.DirEntry[str], *, is_windows: bool) -> bool:
 
 
 def _is_skipped_dir_path(path: Path, *, root: Path | None = None) -> bool:
-    name_low = path.name.lower()
-    if name_low in SKIP_DIRS_LOWER:
-        return True
     rel = path
     if root is not None:
         try:
             rel = path.relative_to(root)
         except ValueError:
             rel = path
+        if not rel.parts:
+            return False
+    name_low = rel.parts[-1].lower() if rel.parts else path.name.lower()
+    if name_low in SKIP_DIRS_LOWER:
+        return True
     parts_low = [p.lower() for p in rel.parts]
     for i in range(len(parts_low) - 2):
         if parts_low[i] == "appdata" and parts_low[i + 1] == "local" and parts_low[i + 2] == "temp":
@@ -222,7 +261,7 @@ def dir_size(
     win = is_windows_platform()
     total = 0
     seen = 0
-    stack = [root]
+    stack: list[str] = [str(root)]
     while stack:
         if cancel_token is not None and cancel_token.is_cancelled:
             return total
@@ -236,7 +275,7 @@ def dir_size(
                         if _should_skip_entry(entry, is_windows=win):
                             continue
                         if entry.is_dir(follow_symlinks=False):
-                            stack.append(Path(entry.path))
+                            stack.append(entry.path)
                         else:
                             total += entry.stat(follow_symlinks=False).st_size
                             seen += 1
@@ -1162,11 +1201,18 @@ def quick_scan_roots(
         candidates.append(home_dir / rel)
     if win:
         local_app = Path(env_map["LOCALAPPDATA"]) if env_map.get("LOCALAPPDATA") else (home_dir / "AppData" / "Local")
+        program_data = Path(env_map["PROGRAMDATA"]) if env_map.get("PROGRAMDATA") else Path(r"C:\ProgramData")
         candidates.extend(
             [
                 local_app / "pypoetry" / "Cache" / "virtualenvs",
                 local_app / "miniconda3" / "envs",
                 local_app / "anaconda3" / "envs",
+                local_app / "miniforge3" / "envs",
+                local_app / "mambaforge" / "envs",
+                program_data / "miniconda3" / "envs",
+                program_data / "anaconda3" / "envs",
+                program_data / "miniforge3" / "envs",
+                program_data / "mambaforge" / "envs",
             ]
         )
 
@@ -1187,8 +1233,20 @@ def default_scan_roots() -> list[Path]:
     return quick_scan_roots()
 
 
+def _fast_path_key(path_str: str, *, is_windows: bool) -> str:
+    if is_windows:
+        raw = path_str.replace("/", "\\")
+        while len(raw) > 3 and raw.endswith("\\"):
+            raw = raw[:-1]
+        return raw.lower()
+    raw = path_str
+    while len(raw) > 1 and raw.endswith("/"):
+        raw = raw[:-1]
+    return raw
+
+
 # ---------------------------------------------------------------------------
-# Unified streaming & cancellable scanner
+# Unified streaming & cancellable 3-phase parallel scanner
 # ---------------------------------------------------------------------------
 
 
@@ -1206,111 +1264,278 @@ def scan_environments(
 ) -> list[ScannedEnv]:
     """Scan virtual environments, optional system Pythons, and optional CLI tools.
 
-    Supports cooperative cancellation via `cancel_token` (retaining all items found
-    prior to cancellation), streaming discovery via `on_found`, and throttled
-    progress notifications via `on_progress`.
+    Phase ordering (minimizes time-to-first-result):
+    1. System/standalone Python interpreters and CLI tools (pipx / uv tool).
+    2. In `mode="full"`, high-signal `quick_scan_roots()` (including system Conda dirs).
+    3. In `mode="full"`, parallel fixed-drive sweep over remaining first-level subdirs.
+
+    Uses pure-string paths and a single `os.scandir` loop per directory with immediate
+    hit-and-stop on `pyvenv.cfg` / `conda-meta`. Supports cooperative cancellation via
+    `cancel_token` (retaining items found prior to cancellation) and thread-safe
+    `on_found` / throttled `on_progress` callbacks.
     """
     win = is_windows_platform()
     effective_mode: Literal["custom", "quick", "full"] = mode or ("custom" if roots is not None else "quick")
-    effective_depth = max_depth if max_depth is not None else (8 if effective_mode == "full" else 4)
-
-    if effective_mode == "full":
-        start = get_fixed_drives(is_windows=win)
-        disk_source = "full_scan"
-    elif effective_mode == "quick" and not roots:
-        start = quick_scan_roots(is_windows=win)
-        disk_source = "quick_scan"
-    else:
-        start = [Path(r) for r in (roots or ())]
-        disk_source = "disk"
+    effective_depth = max_depth if max_depth is not None else (6 if effective_mode == "full" else 4)
 
     found: dict[str, ScannedEnv] = {}
+    state_lock = threading.Lock()
     visited_dirs = 0
     last_progress_at = 0.0
-
-    def _emit_progress(path_str: str, *, force: bool = False) -> None:
-        nonlocal last_progress_at
-        if on_progress is None:
-            return
-        now = time.monotonic()
-        if force or visited_dirs % _PROGRESS_INTERVAL_DIRS == 0 or (now - last_progress_at) >= _PROGRESS_INTERVAL_SEC:
-            last_progress_at = now
-            on_progress(path_str)
-
-    def _record(item: ScannedEnv, dedup_target: Path | str | None = None) -> None:
-        key = _dedup_key(dedup_target if dedup_target is not None else item.path, is_windows=win)
-        if key in found:
-            return
-        found[key] = item
-        if on_found is not None:
-            on_found(item)
 
     def _is_cancelled() -> bool:
         return cancel_token is not None and cancel_token.is_cancelled
 
-    # Phase 1: Disk walk (iterative DFS to avoid RecursionError on deep trees)
-    for root in start:
-        if _is_cancelled():
-            break
-        if not root.is_dir():
-            continue
-        stack: list[tuple[Path, int]] = [(root, 0)]
+    def _emit_progress(path_str: str, *, force: bool = False) -> None:
+        nonlocal visited_dirs, last_progress_at
+        if on_progress is None:
+            return
+        with state_lock:
+            visited_dirs += 1
+            now = time.monotonic()
+            if force or last_progress_at == 0.0 or (now - last_progress_at) >= _PROGRESS_INTERVAL_SEC:
+                last_progress_at = now
+                on_progress(path_str)
+
+    def _record(item: ScannedEnv, dedup_target: Path | str | None = None) -> None:
+        key = _dedup_key(dedup_target if dedup_target is not None else item.path, is_windows=win)
+        with state_lock:
+            if _is_cancelled():
+                return
+            if key in found:
+                return
+            found[key] = item
+            if on_found is not None:
+                on_found(item)
+
+    def _walk_subtree(
+        start_str: str,
+        start_depth: int,
+        depth_limit: int,
+        disk_source: str,
+        skip_paths: frozenset[str] = frozenset(),
+        skip_basenames: frozenset[str] = frozenset(),
+    ) -> None:
+        stack: list[tuple[str, int]] = [(start_str, start_depth)]
         while stack:
             if _is_cancelled():
-                break
-            cur, depth = stack.pop()
-            visited_dirs += 1
-            _emit_progress(str(cur))
+                return
+            cur_str, depth = stack.pop()
+            _emit_progress(cur_str)
 
-            # Hit-and-stop: PEP 405 venv or Conda environment
-            if (cur / "pyvenv.cfg").is_file():
-                _record(inspect_venv(cur, with_size=with_size, source=disk_source, cancel_token=cancel_token))
-                continue
-            if (cur / "conda-meta").is_dir():
-                _record(
-                    inspect_conda_env(
-                        cur, with_size=with_size, source=disk_source, cancel_token=cancel_token, is_windows=win
-                    )
-                )
-                continue
-
-            if depth >= effective_depth:
-                continue
-
-            children: list[Path] = []
+            hit_kind: Literal["venv", "conda"] | None = None
+            subdirs: list[str] | None = [] if depth < depth_limit else None
             try:
-                with os.scandir(cur) as it:
+                with os.scandir(cur_str) as it:
                     for entry in it:
                         if _is_cancelled():
-                            break
+                            return
+                        name_low = entry.name.lower()
                         try:
+                            if name_low == "pyvenv.cfg" and entry.is_file(follow_symlinks=True):
+                                hit_kind = "venv"
+                                break
+                            if name_low == "conda-meta" and entry.is_dir(follow_symlinks=False):
+                                hit_kind = "conda"
+                                break
+                            if subdirs is None:
+                                continue
+                            if name_low in SKIP_DIRS_LOWER:
+                                continue
                             if not entry.is_dir(follow_symlinks=False):
                                 continue
                             if _should_skip_entry(entry, is_windows=win):
                                 continue
-                            child = Path(entry.path)
-                            if _is_skipped_dir_path(child, root=root):
-                                continue
-                            children.append(child)
+                            child_str = entry.path
+                            if skip_basenames and name_low in skip_basenames:
+                                if _fast_path_key(child_str, is_windows=win) in skip_paths:
+                                    continue
+                            subdirs.append(child_str)
                         except OSError:
                             continue
             except OSError:
                 continue
 
-            for child in sorted(children, reverse=True):
-                stack.append((child, depth + 1))
+            if hit_kind == "venv":
+                _record(
+                    inspect_venv(
+                        Path(cur_str),
+                        with_size=with_size,
+                        source=disk_source,
+                        cancel_token=cancel_token,
+                    )
+                )
+                continue
+            if hit_kind == "conda":
+                _record(
+                    inspect_conda_env(
+                        Path(cur_str),
+                        with_size=with_size,
+                        source=disk_source,
+                        cancel_token=cancel_token,
+                        is_windows=win,
+                    )
+                )
+                continue
 
-    # Phase 2: Standalone / system Python interpreters (no PATH)
+            if subdirs:
+                next_depth = depth + 1
+                for child_str in subdirs:
+                    stack.append((child_str, next_depth))
+
+    # Phase 1 (< 50ms): Standalone / system Python interpreters & CLI tools (no PATH)
     if include_system and not _is_cancelled():
         _emit_progress("system_python", force=True)
         for item in discover_system_pythons(is_windows=win, cancel_token=cancel_token):
+            if _is_cancelled():
+                break
             _record(item, Path(item.executable) if item.executable else Path(item.path))
 
-    # Phase 3: Standalone CLI tools (pipx & uv tool)
     if include_tools and not _is_cancelled():
         _emit_progress("cli_tools", force=True)
         for item in discover_cli_tools(is_windows=win, cancel_token=cancel_token):
+            if _is_cancelled():
+                break
             _record(item, Path(item.path))
+
+    if _is_cancelled():
+        return sorted(found.values(), key=lambda e: (e.kind, e.path))
+
+    # Phase 2 (< 0.5s): High-signal quick roots (in full mode) or requested quick/custom roots
+    if effective_mode == "full":
+        drive_roots = get_fixed_drives(is_windows=win)
+        drive_keys = {_dedup_key(d, is_windows=win) for d in drive_roots}
+        quick_roots = [
+            r
+            for r in quick_scan_roots(is_windows=win)
+            if _dedup_key(r, is_windows=win) not in drive_keys and r.parent != r
+        ]
+        phase2_depth = min(effective_depth, 4)
+        phase2_paths: set[str] = set()
+        phase2_basenames: set[str] = set()
+
+        for qroot in quick_roots:
+            if _is_cancelled():
+                break
+            if not qroot.is_dir():
+                continue
+            _walk_subtree(
+                str(qroot),
+                0,
+                phase2_depth,
+                "quick_scan",
+                frozenset(phase2_paths),
+                frozenset(phase2_basenames),
+            )
+            if not _is_cancelled():
+                for variant in (str(qroot), str(canonicalize_path(qroot))):
+                    vkey = _fast_path_key(variant, is_windows=win)
+                    phase2_paths.add(vkey)
+                    base = os.path.basename(vkey)
+                    if base:
+                        phase2_basenames.add(base)
+
+        # Phase 3: Parallel sweep over remaining first-level subdirs of fixed drives
+        if not _is_cancelled():
+            skip_paths = frozenset(phase2_paths)
+            skip_basenames = frozenset(phase2_basenames)
+            phase3_seeds: list[tuple[str, int]] = []
+            for drive in drive_roots:
+                if _is_cancelled():
+                    break
+                drive_str = str(drive)
+                if not drive.is_dir():
+                    continue
+                hit_kind: Literal["venv", "conda"] | None = None
+                drive_children: list[str] = []
+                try:
+                    with os.scandir(drive_str) as it:
+                        for entry in it:
+                            if _is_cancelled():
+                                break
+                            name_low = entry.name.lower()
+                            try:
+                                if name_low == "pyvenv.cfg" and entry.is_file(follow_symlinks=True):
+                                    hit_kind = "venv"
+                                    break
+                                if name_low == "conda-meta" and entry.is_dir(follow_symlinks=False):
+                                    hit_kind = "conda"
+                                    break
+                                if effective_depth <= 0:
+                                    continue
+                                if name_low in SKIP_DIRS_LOWER:
+                                    continue
+                                if not entry.is_dir(follow_symlinks=False):
+                                    continue
+                                if _should_skip_entry(entry, is_windows=win):
+                                    continue
+                                child_str = entry.path
+                                if skip_basenames and name_low in skip_basenames:
+                                    if _fast_path_key(child_str, is_windows=win) in skip_paths:
+                                        continue
+                                drive_children.append(child_str)
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+
+                if hit_kind == "venv":
+                    _record(
+                        inspect_venv(
+                            drive,
+                            with_size=with_size,
+                            source="full_scan",
+                            cancel_token=cancel_token,
+                        )
+                    )
+                elif hit_kind == "conda":
+                    _record(
+                        inspect_conda_env(
+                            drive,
+                            with_size=with_size,
+                            source="full_scan",
+                            cancel_token=cancel_token,
+                            is_windows=win,
+                        )
+                    )
+                else:
+                    for child_str in drive_children:
+                        phase3_seeds.append((child_str, 1))
+
+            if phase3_seeds and not _is_cancelled():
+                max_workers = min(6, (os.cpu_count() or 4), len(phase3_seeds))
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futures = [
+                        pool.submit(
+                            _walk_subtree,
+                            seed_str,
+                            seed_depth,
+                            effective_depth,
+                            "full_scan",
+                            skip_paths,
+                            skip_basenames,
+                        )
+                        for seed_str, seed_depth in phase3_seeds
+                    ]
+                    for fut in as_completed(futures):
+                        fut.result()
+                        if _is_cancelled():
+                            for pending in futures:
+                                pending.cancel()
+    else:
+        if effective_mode == "quick" and not roots:
+            start = quick_scan_roots(is_windows=win)
+            disk_source = "quick_scan"
+        else:
+            start = [Path(r) for r in (roots or ())]
+            disk_source = "disk"
+
+        for root in start:
+            if _is_cancelled():
+                break
+            if not root.is_dir():
+                continue
+            _walk_subtree(str(root), 0, effective_depth, disk_source)
 
     return sorted(found.values(), key=lambda e: (e.kind, e.path))
 

@@ -71,7 +71,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     env_scan = env_sub.add_parser("scan", help="Scan for existing virtual environments (read-only).")
     env_scan.add_argument("paths", nargs="*", type=Path, help="Root directories to scan.")
-    env_scan.add_argument("--depth", type=int, default=None, help="Maximum directory depth (default: 4 quick/custom, 8 full).")
+    env_scan.add_argument("--depth", type=int, default=None, help="Maximum directory depth (default: 4 quick/custom, 6 full).")
     env_scan.add_argument("--no-size", action="store_true", help="Skip disk usage measurement.")
     env_scan.add_argument("--full", action="store_true", help="Full-machine fixed-drive scan (no PATH required).")
     env_scan.add_argument(

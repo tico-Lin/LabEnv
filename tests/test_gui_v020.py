@@ -218,6 +218,53 @@ def test_offline_toggle_persists_and_retranslates(qtbot, tmp_path: Path) -> None
     assert broker.uv.offline is False
 
 
+def test_scan_dialog_full_scan_defers_size_and_computes_on_load_packages(
+    qtbot, tmp_path: Path, monkeypatch
+) -> None:
+    venv = tmp_path / "lazy_proj" / ".venv"
+    dist = venv / "lib" / "python3.12" / "site-packages" / "demo-1.0.0.dist-info"
+    dist.mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = /nonexistent\nversion = 3.12.0\n", encoding="utf-8")
+    (dist / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: demo\nVersion: 1.0.0\n", encoding="utf-8"
+    )
+    payload_file = venv / "blob.bin"
+    payload_file.write_bytes(b"x" * 204800)
+
+    captured_kwargs: list[dict] = []
+
+    def _fake_scan(_roots, **kwargs):
+        captured_kwargs.append(kwargs)
+        item = scanner.ScannedEnv(
+            path=str(venv),
+            python_version="3.12.0",
+            disk_bytes=0,
+            broken=False,
+            kind="venv",
+            source="full_scan",
+        )
+        kwargs["on_found"](item)
+        return [item]
+
+    monkeypatch.setattr("labenv.ui.views.dialogs.scan_dialog.scan_environments", _fake_scan)
+    win, _broker = _window(qtbot, tmp_path)
+    dlg = win.envs_view.open_scan_dialog()
+    dlg.start_full_scan()
+    qtbot.waitUntil(lambda: dlg.table.rowCount() == 1 and not dlg.stop_btn.isEnabled(), timeout=5000)
+    dlg.wait_idle()
+
+    assert captured_kwargs and captured_kwargs[0]["with_size"] is False
+    assert dlg.table.item(0, ScanDialog.COL_SIZE).text() == "-"
+
+    dlg.table.selectRow(0)
+    dlg.load_selected_packages()
+    qtbot.waitUntil(lambda: dlg.table.item(0, ScanDialog.COL_SIZE).text() != "-", timeout=5000)
+    dlg.wait_idle()
+    assert dlg.table.item(0, ScanDialog.COL_SIZE).text() == "0.2"
+    assert "demo==1.0.0" in dlg.pkg_view.toPlainText()
+    dlg.close()
+
+
 def test_export_diagnostics_button_writes_redacted_report(qtbot, tmp_path: Path) -> None:
     win, _broker = _window(qtbot, tmp_path)
     out = win.export_diagnostics(tmp_path / "diag.json")

@@ -29,7 +29,7 @@ from labenv.core.elevated import (
     run_system_package_batch_uninstall,
 )
 from labenv.core.process_runner import CancellationToken
-from labenv.core.scanner import ScannedEnv, deep_list_packages, scan_environments
+from labenv.core.scanner import ScannedEnv, deep_list_packages, dir_size, scan_environments
 from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
@@ -346,7 +346,8 @@ class ScanDialog(QDialog):
         self.table.setItem(row, self.COL_KIND, QTableWidgetItem(self._kind_text(e)))
         self.table.setItem(row, self.COL_PATH, QTableWidgetItem(e.path))
         self.table.setItem(row, self.COL_PYTHON, QTableWidgetItem(py_text))
-        self.table.setItem(row, self.COL_SIZE, QTableWidgetItem(f"{e.disk_bytes / 1048576:.1f}"))
+        size_text = f"{e.disk_bytes / 1048576:.1f}" if e.disk_bytes > 0 else "-"
+        self.table.setItem(row, self.COL_SIZE, QTableWidgetItem(size_text))
         self.table.setItem(row, self.COL_STATE, QTableWidgetItem(self._state_text(e)))
         self.table.setItem(row, self.COL_SOURCE, QTableWidgetItem(self._source_text(e)))
 
@@ -484,6 +485,7 @@ class ScanDialog(QDialog):
             lambda cancel_token, on_progress, on_found: scan_environments(
                 None,
                 mode="full",
+                with_size=False,
                 include_system=True,
                 include_tools=True,
                 cancel_token=cancel_token,
@@ -636,7 +638,24 @@ class ScanDialog(QDialog):
         if env is None:
             return
 
-        def _done(pkgs: list[dict]) -> None:
+        def _work() -> tuple[list[dict], int]:
+            pkgs = deep_list_packages(self._broker, env)
+            measured = 0
+            if env.disk_bytes <= 0 and env.kind in ("venv", "conda", "pipx_tool", "uv_tool"):
+                env_path = Path(env.path)
+                if env_path.is_dir():
+                    measured = dir_size(env_path)
+            return pkgs, measured
+
+        def _done(payload: tuple[list[dict], int]) -> None:
+            pkgs, measured = payload
+            if measured > 0 and env.disk_bytes != measured:
+                env.disk_bytes = measured
+                size_text = f"{measured / 1048576:.1f}"
+                for row, visible in enumerate(self._visible_results):
+                    if visible is env:
+                        self.table.setItem(row, self.COL_SIZE, QTableWidgetItem(size_text))
+                self._update_summary()
             self._populate_pkg_table(pkgs)
             if not pkgs:
                 self.pkg_view.setPlainText(self._t("scan.packages_empty"))
@@ -645,7 +664,7 @@ class ScanDialog(QDialog):
             lines.extend(f"{p['name']}=={p['version']}" for p in pkgs)
             self.pkg_view.setPlainText("\n".join(lines))
 
-        self._run_async(lambda: deep_list_packages(self._broker, env), _done)
+        self._run_async(_work, _done)
 
     def prune_cache(self) -> None:
         def _done(_out: str) -> None:

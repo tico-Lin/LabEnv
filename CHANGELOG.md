@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Performance
+- **3-Phase Parallel Full-Machine Scanner** (`labenv.core.scanner`, `ScanDialog`):
+  - Reordered `scan_environments()` to emit high-value results immediately: Phase 1 (`system_python` and `pipx`/`uv` CLI tools), Phase 2 (`quick_scan_roots()` including system-level Conda paths under `ProgramData`), and Phase 3 (remaining fixed-drive sweep via `ThreadPoolExecutor(max_workers=min(6, cpu_count))` with thread-safe `on_found` and throttled `on_progress`).
+  - Expanded `SKIP_DIRS_LOWER` with large Windows system, software, game, cache, and build directories for blind full-disk sweeps while preserving explicitly selected `mode="custom"` roots (including paths inside `AppData` / `Program Files`), and lowered default `mode="full"` `max_depth` from `8` to `6`.
+  - Replaced redundant `is_file`/`is_dir` probes and per-directory sorting with pure-string traversal and single-`os.scandir` hit-and-stop detection on `pyvenv.cfg` / `conda-meta`.
+  - Deferred disk size measurement during `ScanDialog.start_full_scan()` (`with_size=False`), showing `"-"` until calculated lazily when loading packages for an environment.
 
 ## [0.2.1] - 2026-12-26
 
