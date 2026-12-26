@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.2.2] - 2026-12-26
+
 ### Performance
 - **3-Phase Parallel Full-Machine Scanner** (`labenv.core.scanner`, `ScanDialog`):
   - Reordered `scan_environments()` to emit high-value results immediately: Phase 1 (`system_python` and `pipx`/`uv` CLI tools), Phase 2 (`quick_scan_roots()` including system-level Conda paths under `ProgramData`), and Phase 3 (remaining fixed-drive sweep via `ThreadPoolExecutor(max_workers=min(6, cpu_count))` with thread-safe `on_found` and throttled `on_progress`).
