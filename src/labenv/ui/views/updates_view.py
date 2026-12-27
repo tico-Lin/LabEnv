@@ -1,4 +1,4 @@
-"""GitHub 3-Tier Controlled Update Center view (Manager / Extensions / Micro-Apps)."""
+"""Streamlined GitHub Controlled Update Center view (1 Primary CTA + clear secondary actions)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from labenv.ui.views.dialogs.consent_update_dialog import (
 
 
 class UpdatesView(QWidget):
-    """Presents 3-tier update status and enforces strict two-gate consent before applying."""
+    """Presents update status with 1 primary CTA and enforces two-gate consent before applying."""
 
     def __init__(
         self,
@@ -62,11 +62,6 @@ class UpdatesView(QWidget):
         self.check_all_btn.setObjectName("PrimaryButton")
         self.check_all_btn.clicked.connect(lambda: self.vm.check_all(force=False))
         top.addWidget(self.check_all_btn)
-
-        self.force_check_btn = QPushButton()
-        self.force_check_btn.setEnabled(False)
-        self.force_check_btn.clicked.connect(self._force_check_selected)
-        top.addWidget(self.force_check_btn)
         root.addLayout(top)
 
         self.hint_lbl = QLabel()
@@ -84,24 +79,32 @@ class UpdatesView(QWidget):
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         root.addWidget(self.table, 1)
 
-        actions = QHBoxLayout()
+        bottom = QHBoxLayout()
+        self.sel_status_lbl = QLabel()
+        self.sel_status_lbl.setObjectName("MutedLabel")
+        bottom.addWidget(self.sel_status_lbl, 1)
+
         self.review_update_btn = QPushButton()
         self.review_update_btn.setObjectName("PrimaryButton")
         self.review_update_btn.setEnabled(False)
         self.review_update_btn.clicked.connect(self._review_and_stage_selected)
-        actions.addWidget(self.review_update_btn)
+        bottom.addWidget(self.review_update_btn)
+
+        self.force_check_btn = QPushButton()
+        self.force_check_btn.setEnabled(False)
+        self.force_check_btn.clicked.connect(self._force_check_selected)
+        bottom.addWidget(self.force_check_btn)
 
         self.rollback_btn = QPushButton()
         self.rollback_btn.setEnabled(False)
         self.rollback_btn.clicked.connect(self._rollback_selected)
-        actions.addWidget(self.rollback_btn)
+        bottom.addWidget(self.rollback_btn)
 
         self.prune_btn = QPushButton()
         self.prune_btn.setEnabled(False)
         self.prune_btn.clicked.connect(self._prune_selected)
-        actions.addWidget(self.prune_btn)
-        actions.addStretch(1)
-        root.addLayout(actions)
+        bottom.addWidget(self.prune_btn)
+        root.addLayout(bottom)
 
         self.vm.targets_changed.connect(self._on_targets_changed)
         self.vm.check_completed.connect(self._on_check_completed)
@@ -111,6 +114,10 @@ class UpdatesView(QWidget):
         self.apply_theme(tokens)
         self.retranslate_ui()
 
+    @property
+    def rows(self) -> list[UpdateTargetRow]:
+        return list(self._rows)
+
     def _t(self, key: str, **kwargs: object) -> str:
         return self._i18n.t(key, **kwargs)
 
@@ -119,19 +126,14 @@ class UpdatesView(QWidget):
         sz = QSize(15, 15)
         self.check_all_btn.setIcon(make_svg_icon("refresh", tokens.accent_text))
         self.check_all_btn.setIconSize(sz)
-        self.force_check_btn.setIcon(make_svg_icon("refresh", tokens.text_secondary))
-        self.force_check_btn.setIconSize(sz)
         self.review_update_btn.setIcon(make_svg_icon("download", tokens.accent_text))
         self.review_update_btn.setIconSize(sz)
+        self.force_check_btn.setIcon(make_svg_icon("refresh", tokens.text_secondary))
+        self.force_check_btn.setIconSize(sz)
         self.rollback_btn.setIcon(make_svg_icon("rollback", tokens.text_secondary))
         self.rollback_btn.setIconSize(sz)
         self.prune_btn.setIcon(make_svg_icon("trash", tokens.text_secondary))
         self.prune_btn.setIconSize(sz)
-
-    def set_advanced_mode(self, enabled: bool) -> None:
-        self.rollback_btn.setVisible(enabled)
-        self.prune_btn.setVisible(enabled)
-        self.force_check_btn.setVisible(enabled)
 
     def retranslate_ui(self) -> None:
         self.title_lbl.setText(self._t("updates.title"))
@@ -164,23 +166,31 @@ class UpdatesView(QWidget):
         reselect_row = -1
         for idx, row in enumerate(self._rows):
             chk = self.vm.get_last_check(row.target_type, row.target_id)
-            self.table.setItem(idx, 0, QTableWidgetItem(self._t(f"target_type.{row.target_type}")))
-            self.table.setItem(idx, 1, QTableWidgetItem(row.target_id))
-            self.table.setItem(idx, 2, QTableWidgetItem(row.current_version or "-"))
-            self.table.setItem(idx, 3, QTableWidgetItem(chk.latest_version if chk and chk.latest_version else "-"))
             status_key = (
                 f"update_status.{chk.status}"
                 if chk
                 else ("update_status.not_checked" if row.github_repo else "update_status.no_repo")
             )
-            self.table.setItem(idx, 4, QTableWidgetItem(self._t(status_key)))
+            status_txt = self._t(status_key)
             cs_text = (
                 self._t("updates.checksum_verified_source")
                 if (chk and chk.has_checksum_source)
                 else (self._t("updates.checksum_none") if chk else "-")
             )
-            self.table.setItem(idx, 5, QTableWidgetItem(cs_text))
-            self.table.setItem(idx, 6, QTableWidgetItem(row.github_repo or "-"))
+            repo_txt = row.github_repo or "-"
+            vals = (
+                self._t(f"target_type.{row.target_type}"),
+                row.target_id,
+                row.current_version or "-",
+                chk.latest_version if chk and chk.latest_version else "-",
+                status_txt,
+                cs_text,
+                repo_txt,
+            )
+            for col, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                it.setToolTip(repo_txt if col == 6 else val)
+                self.table.setItem(idx, col, it)
             if prev_sel and (row.target_type, row.target_id) == prev_sel:
                 reselect_row = idx
         if reselect_row >= 0:
@@ -207,36 +217,30 @@ class UpdatesView(QWidget):
         self.rollback_btn.setEnabled(has_sel)
         self.prune_btn.setEnabled(has_sel)
         can_update = False
-        if sel is not None:
+        if sel is None:
+            self.sel_status_lbl.setText(self._t("updates.select_hint"))
+        else:
             chk = self.vm.get_last_check(*sel)
             can_update = bool(chk and chk.status == "update_available" and chk.asset is not None)
+            st = self._t(f"update_status.{chk.status}" if chk else "update_status.not_checked")
+            self.sel_status_lbl.setText(f"{sel[1]} — {st}")
         self.review_update_btn.setEnabled(can_update)
 
     def _force_check_selected(self) -> None:
-        sel = self._selected_target()
-        if sel:
+        if (sel := self._selected_target()):
             self.vm.check_target(sel[0], sel[1], force=True)
 
     def _review_and_stage_selected(self) -> None:
-        sel = self._selected_target()
-        if not sel:
+        if not (sel := self._selected_target()):
             return
-        chk = self.vm.get_last_check(*sel)
-        if chk is None:
+        if (chk := self.vm.get_last_check(*sel)) is None:
             return
         dlg = DownloadConsentDialog(
-            chk,
-            self._tokens,
-            require_sha256=self.vm.broker.settings.require_sha256_for_updates,
-            i18n=self._i18n,
-            parent=self,
+            chk, self._tokens, require_sha256=self.vm.broker.settings.require_sha256_for_updates,
+            i18n=self._i18n, parent=self,
         )
         if dlg.exec() == DownloadConsentDialog.DialogCode.Accepted:
-            self.vm.stage_update(
-                chk,
-                download_consent=True,
-                allow_unverified_checksum=dlg.allow_unverified_checksum,
-            )
+            self.vm.stage_update(chk, download_consent=True, allow_unverified_checksum=dlg.allow_unverified_checksum)
 
     def _on_proposal_ready(self, proposal: StagedUpdateProposal) -> None:
         dlg = ConsentUpdateDialog(proposal, self._tokens, i18n=self._i18n, parent=self)
@@ -247,29 +251,18 @@ class UpdatesView(QWidget):
 
     def _on_update_applied(self, res: UpdateApplyResult) -> None:
         if res.warnings:
-            QMessageBox.warning(
-                self,
-                self._t("updates.warnings_title"),
-                "\n".join(res.warnings),
-            )
+            QMessageBox.warning(self, self._t("updates.warnings_title"), "\n".join(res.warnings))
 
     def _rollback_selected(self) -> None:
-        sel = self._selected_target()
-        if not sel:
+        if not (sel := self._selected_target()):
             return
         ans = QMessageBox.question(
-            self,
-            self._t("updates.rollback_title"),
-            self._t(
-                "updates.rollback_body",
-                target_type=self._t(f"target_type.{sel[0]}"),
-                target_id=sel[1],
-            ),
+            self, self._t("updates.rollback_title"),
+            self._t("updates.rollback_body", target_type=self._t(f"target_type.{sel[0]}"), target_id=sel[1]),
         )
         if ans == QMessageBox.StandardButton.Yes:
             self.vm.rollback_target(sel[0], sel[1])
 
     def _prune_selected(self) -> None:
-        sel = self._selected_target()
-        if sel:
+        if (sel := self._selected_target()):
             self.vm.prune_target(sel[0], sel[1])

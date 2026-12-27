@@ -1,4 +1,4 @@
-"""Dialogs for logical micro-app binding (Tier 1-3) and duplicate app_id resolution."""
+"""Simplified 1-click BindAppDialog with collapsible Advanced Options and duplicate resolver."""
 
 from __future__ import annotations
 
@@ -7,27 +7,11 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QFileDialog,
-    QFormLayout,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPlainTextEdit,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame,
+    QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from labenv.core.advisor import (
-    ScriptAnalysis,
-    analyze_script,
-    build_manifest_proposal,
-    build_pep723_proposal,
-)
+from labenv.core.advisor import ScriptAnalysis, analyze_script, build_manifest_proposal, build_pep723_proposal
 from labenv.core.errors import DuplicateAppError, ValidationError
 from labenv.core.manifest import discover_target
 from labenv.core.models import CwdPolicy, EnvRecord
@@ -37,6 +21,7 @@ from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
 from labenv.ui.views.dialogs.standardize_dialog import StandardizePreviewDialog
+from labenv.ui.widgets.collapsible_section import CollapsibleSection
 
 
 @dataclass(frozen=True)
@@ -55,7 +40,7 @@ class BindAppRequest:
 
 
 class BindAppDialog(QDialog):
-    """Guides binding a Tier 1 single-file script or Tier 2/3 project to a managed venv."""
+    """Default 1-click auto-setup dialog; advanced options stay collapsed until requested."""
 
     def __init__(
         self,
@@ -69,7 +54,7 @@ class BindAppDialog(QDialog):
         super().__init__(parent)
         self._i18n = coerce_i18n(i18n)
         self.setWindowTitle(self._t("dialog.bind.title"))
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(540)
         self._tokens = tokens
         self._envs = envs
         self._last_analysis: ScriptAnalysis | None = None
@@ -78,7 +63,7 @@ class BindAppDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
 
-        # Target path picker (supports both single .py file and folder)
+        # Path picker row
         path_row = QHBoxLayout()
         self.path_edit = QLineEdit()
         self.path_edit.setPlaceholderText(self._t("dialog.bind.path_placeholder"))
@@ -96,24 +81,33 @@ class BindAppDialog(QDialog):
         path_row.addWidget(pick_dir_btn)
         layout.addLayout(path_row)
 
-        tier_row = QHBoxLayout()
+        # Plain-language detection summary card
+        summary_card = QFrame()
+        summary_card.setObjectName("Card")
+        sc_lay = QVBoxLayout(summary_card)
+        sc_lay.setContentsMargins(14, 12, 14, 12)
+        sc_lay.setSpacing(6)
+
+        self.summary_lbl = QLabel(self._t("dialog.bind.summary_empty"))
+        self.summary_lbl.setWordWrap(True)
+        sc_lay.addWidget(self.summary_lbl)
+
         self.tier_label = QLabel(self._t("dialog.bind.tier_empty"))
         self.tier_label.setObjectName("MutedLabel")
         self.tier_label.setWordWrap(True)
-        tier_row.addWidget(self.tier_label, 1)
-
-        self.standardize_btn = QPushButton(self._t("dialog.bind.standardize_btn"))
-        self.standardize_btn.setEnabled(False)
-        self.standardize_btn.clicked.connect(self.open_standardize_dialog)
-        tier_row.addWidget(self.standardize_btn)
-        layout.addLayout(tier_row)
+        sc_lay.addWidget(self.tier_label)
 
         self.advisor_lbl = QLabel("")
         self.advisor_lbl.setObjectName("MutedLabel")
         self.advisor_lbl.setWordWrap(True)
         self.advisor_lbl.setVisible(False)
-        layout.addWidget(self.advisor_lbl)
+        sc_lay.addWidget(self.advisor_lbl)
+        layout.addWidget(summary_card)
 
+        # Collapsible Advanced Options (default collapsed)
+        self.advanced_section = CollapsibleSection(
+            self._t("dialog.bind.advanced_title"), tokens, expanded=False
+        )
         form = QFormLayout()
         form.setSpacing(8)
 
@@ -129,13 +123,11 @@ class BindAppDialog(QDialog):
         self.name_edit = QLineEdit()
         form.addRow(self._t("dialog.bind.display_name"), self.name_edit)
 
-        # Environment setup mode (existing / auto-create isolated / group+key)
         self.env_mode_combo = QComboBox()
-        self.env_mode_combo.addItem(self._t("dialog.bind.mode_existing"), "existing")
         self.env_mode_combo.addItem(self._t("dialog.bind.mode_isolated_new"), "isolated_new")
+        self.env_mode_combo.addItem(self._t("dialog.bind.mode_existing"), "existing")
         self.env_mode_combo.addItem(self._t("dialog.bind.mode_group_key"), "group_key")
-        if not envs:
-            self.env_mode_combo.setCurrentIndex(1)
+        self.env_mode_combo.setCurrentIndex(0)  # Default 1-click auto-setup
         self.env_mode_combo.currentIndexChanged.connect(self._on_env_mode_changed)
         form.addRow(self._t("dialog.bind.env_mode"), self.env_mode_combo)
 
@@ -172,23 +164,31 @@ class BindAppDialog(QDialog):
 
         self.deps_edit = QPlainTextEdit()
         self.deps_edit.setPlaceholderText(self._t("dialog.bind.extra_deps_placeholder"))
-        self.deps_edit.setMaximumHeight(80)
+        self.deps_edit.setMaximumHeight(72)
         form.addRow(self._t("dialog.bind.extra_deps"), self.deps_edit)
 
         self.sync_check = QCheckBox(self._t("dialog.bind.sync_check"))
         self.sync_check.setChecked(True)
         form.addRow("", self.sync_check)
+        self.advanced_section.content_layout.addLayout(form)
 
-        layout.addLayout(form)
+        std_row = QHBoxLayout()
+        self.standardize_btn = QPushButton(self._t("dialog.bind.standardize_btn"))
+        self.standardize_btn.setEnabled(False)
+        self.standardize_btn.clicked.connect(self.open_standardize_dialog)
+        std_row.addWidget(self.standardize_btn)
+        std_row.addStretch(1)
+        self.advanced_section.content_layout.addLayout(std_row)
+        layout.addWidget(self.advanced_section)
 
-        # Action buttons
+        # Bottom CTA row
         btns = QHBoxLayout()
         btns.addStretch(1)
         cancel_btn = QPushButton(self._t("common.cancel"))
         cancel_btn.clicked.connect(self.reject)
         btns.addWidget(cancel_btn)
 
-        self.ok_btn = QPushButton(self._t("dialog.bind.ok_btn"))
+        self.ok_btn = QPushButton(self._t("dialog.bind.ok_auto_btn"))
         self.ok_btn.setObjectName("PrimaryButton")
         self.ok_btn.setEnabled(False)
         self.ok_btn.clicked.connect(self.accept)
@@ -205,29 +205,21 @@ class BindAppDialog(QDialog):
 
     def _browse_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self,
-            self._t("dialog.bind.pick_file_title"),
-            "",
-            self._t("dialog.bind.pick_file_filter"),
+            self, self._t("dialog.bind.pick_file_title"), "", self._t("dialog.bind.pick_file_filter")
         )
         if path:
             self.path_edit.setText(path)
 
     def _browse_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, self._t("dialog.bind.pick_dir_title"))
-        if path:
+        if (path := QFileDialog.getExistingDirectory(self, self._t("dialog.bind.pick_dir_title"))):
             self.path_edit.setText(path)
 
     def _on_env_mode_changed(self) -> None:
         mode = str(self.env_mode_combo.currentData())
-        is_existing = mode == "existing"
-        is_group = mode == "group_key"
+        is_existing, is_group = mode == "existing", mode == "group_key"
         self.env_combo.setEnabled(is_existing and self.env_combo.count() > 0)
-        self._group_name_lbl.setVisible(is_group)
-        self.group_name_edit.setVisible(is_group)
-        self._group_key_lbl.setVisible(is_group)
-        self.group_key_edit.setVisible(is_group)
-        self.group_preview_lbl.setVisible(is_group)
+        for w in (self._group_name_lbl, self.group_name_edit, self._group_key_lbl, self.group_key_edit, self.group_preview_lbl):
+            w.setVisible(is_group)
         self._validate_form()
 
     def _update_advisor_ui(self, entry_file: Path | None, project_root: Path | None) -> None:
@@ -237,28 +229,16 @@ class BindAppDialog(QDialog):
             self.advisor_lbl.setVisible(False)
             self.standardize_btn.setEnabled(False)
             return
-
         analysis = analyze_script(entry_file, project_root=project_root)
         self._last_analysis = analysis
         lines: list[str] = []
         if analysis.inferred_packages:
-            lines.append(
-                self._t(
-                    "dialog.bind.advisor_summary",
-                    packages=", ".join(analysis.inferred_packages),
-                )
-            )
+            lines.append(self._t("dialog.bind.advisor_summary", packages=", ".join(analysis.inferred_packages)))
         else:
             lines.append(self._t("dialog.bind.advisor_none"))
-
         for w in analysis.warnings:
-            key = (
-                "dialog.bind.advisor_pip_warn"
-                if w.code == "inline_pip_install"
-                else "dialog.bind.advisor_syspath_warn"
-            )
+            key = "dialog.bind.advisor_pip_warn" if w.code == "inline_pip_install" else "dialog.bind.advisor_syspath_warn"
             lines.append(self._t(key, line=w.line, detail=w.detail))
-
         self.advisor_lbl.setText("\n".join(lines))
         self.advisor_lbl.setVisible(True)
         self.standardize_btn.setEnabled(analysis.parse_error is None)
@@ -266,6 +246,7 @@ class BindAppDialog(QDialog):
     def _on_path_changed(self, text: str) -> None:
         cleaned = text.strip()
         if not cleaned or not Path(cleaned).exists():
+            self.summary_lbl.setText(self._t("dialog.bind.summary_empty"))
             self.tier_label.setText(self._t("dialog.bind.tier_missing"))
             self._update_advisor_ui(None, None)
             self._validate_form()
@@ -273,39 +254,27 @@ class BindAppDialog(QDialog):
         try:
             disc = discover_target(Path(cleaned))
         except Exception as exc:
-            self.tier_label.setText(self._t("dialog.bind.discovery_note", error=exc))
+            self.summary_lbl.setText(self._t("dialog.bind.discovery_note", error=exc))
+            self.tier_label.setText(self._t("dialog.bind.tier_empty"))
             self._update_advisor_ui(None, None)
             self._validate_form()
             return
 
-        tier_names = {
-            1: self._t("dialog.bind.tier_1"),
-            2: self._t("dialog.bind.tier_2"),
-            3: self._t("dialog.bind.tier_3"),
-        }
-        dep_summary = (
-            self._t("dialog.bind.deps_count", count=len(disc.dependencies))
-            if disc.dependencies
-            else self._t("dialog.bind.deps_none")
-        )
+        tier_names = {1: self._t("dialog.bind.tier_1"), 2: self._t("dialog.bind.tier_2"), 3: self._t("dialog.bind.tier_3")}
+        dep_summary = self._t("dialog.bind.deps_count", count=len(disc.dependencies)) if disc.dependencies else self._t("dialog.bind.deps_none")
         self.tier_label.setText(
-            self._t(
-                "dialog.bind.detected",
-                tier=tier_names.get(disc.integration_tier, self._t("dialog.bind.tier_1")),
-                entry_type=disc.entry_type,
-                entry_target=disc.entry_target,
-                deps=dep_summary,
-            )
+            self._t("dialog.bind.detected", tier=tier_names.get(disc.integration_tier, self._t("dialog.bind.tier_1")),
+                    entry_type=disc.entry_type, entry_target=disc.entry_target, deps=dep_summary)
         )
         suggested = disc.app_id or suggest_kebab_id(disc.display_name)
         if not self.app_id_edit.text().strip() or disc.app_id:
             self.app_id_edit.setText(suggested)
         if not self.name_edit.text().strip() or disc.display_name:
             self.name_edit.setText(disc.display_name or suggested)
-        idx = self.cwd_combo.findData(disc.cwd_policy)
-        if idx >= 0:
+        if (idx := self.cwd_combo.findData(disc.cwd_policy)) >= 0:
             self.cwd_combo.setCurrentIndex(idx)
 
+        group_note = ""
         if disc.env_group and not self.group_name_edit.text().strip():
             self.group_name_edit.setText(disc.env_group)
         if disc.env_group_key and not self.group_key_edit.text():
@@ -314,12 +283,16 @@ class BindAppDialog(QDialog):
             grp_idx = self.env_mode_combo.findData("group_key")
             if grp_idx >= 0:
                 self.env_mode_combo.setCurrentIndex(grp_idx)
+            group_note = self._t("dialog.bind.summary_group", group=disc.env_group)
+        elif disc.env_group:
+            group_note = self._t("dialog.bind.summary_group", group=disc.env_group)
 
-        entry_file = (
-            Path(cleaned)
-            if disc.is_single_file
-            else (disc.install_root / disc.entry_target if disc.entry_type == "script" else None)
+        app_label = disc.display_name or suggested
+        self.summary_lbl.setText(
+            self._t("dialog.bind.summary_detected", name=app_label, deps=dep_summary) + group_note
         )
+
+        entry_file = Path(cleaned) if disc.is_single_file else (disc.install_root / disc.entry_target if disc.entry_type == "script" else None)
         self._update_advisor_ui(entry_file, disc.install_root)
         self._validate_form()
 
@@ -332,28 +305,15 @@ class BindAppDialog(QDialog):
             app_id = suggest_kebab_id(self._last_entry_file.stem)
         display_name = self.name_edit.text().strip() or app_id
         grp_raw = self.group_name_edit.text().strip() or None
-        raw_lines = self.deps_edit.toPlainText().splitlines()
-        extra = [ln.strip() for ln in raw_lines if ln.strip() and not ln.strip().startswith("#")]
+        extra = [ln.strip() for ln in self.deps_edit.toPlainText().splitlines() if ln.strip() and not ln.strip().startswith("#")]
         deps = list(dict.fromkeys([*self._last_analysis.inferred_packages, *extra]))
         try:
-            manifest_prop = build_manifest_proposal(
-                self._last_entry_file,
-                app_id=app_id,
-                display_name=display_name,
-                dependencies=deps,
-                env_group=grp_raw,
-            )
-            pep723_prop = build_pep723_proposal(
-                self._last_entry_file,
-                dependencies=deps,
-                env_group=grp_raw,
-            )
+            p_a = build_manifest_proposal(self._last_entry_file, app_id=app_id, display_name=display_name, dependencies=deps, env_group=grp_raw)
+            p_b = build_pep723_proposal(self._last_entry_file, dependencies=deps, env_group=grp_raw)
         except Exception as exc:
             self.advisor_lbl.setText(str(exc))
             return None
-        dlg = StandardizePreviewDialog(
-            manifest_prop, pep723_prop, self._tokens, i18n=self._i18n, parent=self
-        )
+        dlg = StandardizePreviewDialog(p_a, p_b, self._tokens, i18n=self._i18n, parent=self)
         if dlg.exec() == StandardizePreviewDialog.DialogCode.Accepted and dlg.applied_path:
             self._on_path_changed(self.path_edit.text())
         return dlg
@@ -379,27 +339,19 @@ class BindAppDialog(QDialog):
         elif mode == "isolated_new":
             env_ok = True
         elif mode == "group_key":
-            g_name = self.group_name_edit.text().strip()
-            g_key = self.group_key_edit.text()
+            g_name, g_key = self.group_name_edit.text().strip(), self.group_key_edit.text()
             if g_name and g_key:
                 try:
-                    env_id = compute_env_group_id(g_name, g_key)
-                    self.group_preview_lbl.setText(
-                        self._t("dialog.bind.group_preview", env_id=env_id)
-                    )
+                    self.group_preview_lbl.setText(self._t("dialog.bind.group_preview", env_id=compute_env_group_id(g_name, g_key)))
                     env_ok = True
                 except ValidationError as exc:
                     self.group_preview_lbl.setText(str(exc))
             else:
                 self.group_preview_lbl.setText(self._t("dialog.bind.group_invalid"))
-
         self.ok_btn.setEnabled(path_ok and env_ok and id_ok)
 
     def build_request(self) -> BindAppRequest:
-        raw_lines = self.deps_edit.toPlainText().splitlines()
-        extra_deps = tuple(
-            line.strip() for line in raw_lines if line.strip() and not line.strip().startswith("#")
-        )
+        extra_deps = tuple(ln.strip() for ln in self.deps_edit.toPlainText().splitlines() if ln.strip() and not ln.strip().startswith("#"))
         app_id = validate_kebab_id(self.app_id_edit.text().strip(), field_name="app_id")
         mode: EnvMode = str(self.env_mode_combo.currentData())  # type: ignore[assignment]
         env_group: str | None = None
@@ -415,40 +367,24 @@ class BindAppDialog(QDialog):
         else:
             env_id = validate_kebab_id(f"env-{app_id}"[:64].rstrip("-"), field_name="env_id")
             auto_create = True
-
         return BindAppRequest(
-            target_path=Path(self.path_edit.text().strip()),
-            app_id=app_id,
-            display_name=self.name_edit.text().strip() or app_id,
-            env_id=env_id,
+            target_path=Path(self.path_edit.text().strip()), app_id=app_id,
+            display_name=self.name_edit.text().strip() or app_id, env_id=env_id,
             cwd_policy=str(self.cwd_combo.currentData()),  # type: ignore[arg-type]
-            extra_dependencies=extra_deps,
-            sync_dependencies=self.sync_check.isChecked(),
-            env_mode=mode,
-            env_group=env_group,
-            env_group_key=env_group_key,
-            auto_create_env=auto_create,
+            extra_dependencies=extra_deps, sync_dependencies=self.sync_check.isChecked(),
+            env_mode=mode, env_group=env_group, env_group_key=env_group_key, auto_create_env=auto_create,
         )
 
 
 class DuplicateAppResolveDialog(QDialog):
     """Modal preventing duplicate app_id registration and offering safe Relocation."""
 
-    def __init__(
-        self,
-        error: DuplicateAppError,
-        incoming_path: Path,
-        tokens: ThemeTokens,
-        *,
-        i18n: LanguageManager | I18nCatalog | None = None,
-        parent: QWidget | None = None,
-    ) -> None:
+    def __init__(self, error: DuplicateAppError, incoming_path: Path, tokens: ThemeTokens, *, i18n: LanguageManager | I18nCatalog | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._i18n = coerce_i18n(i18n)
         self.setWindowTitle(self._i18n.t("dialog.dup.title"))
         self.setMinimumWidth(480)
         self.relocate_chosen = False
-
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
@@ -464,13 +400,7 @@ class DuplicateAppResolveDialog(QDialog):
         b_lay.addWidget(msg, 1)
         layout.addWidget(banner)
 
-        details = QLabel(
-            self._i18n.t(
-                "dialog.dup.details",
-                existing=error.existing_root,
-                incoming=incoming_path,
-            )
-        )
+        details = QLabel(self._i18n.t("dialog.dup.details", existing=error.existing_root, incoming=incoming_path))
         details.setWordWrap(True)
         details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(details)
@@ -480,7 +410,6 @@ class DuplicateAppResolveDialog(QDialog):
         keep_btn = QPushButton(self._i18n.t("dialog.dup.keep_btn"))
         keep_btn.clicked.connect(self.reject)
         btns.addWidget(keep_btn)
-
         reloc_btn = QPushButton(self._i18n.t("dialog.dup.relocate_btn"))
         reloc_btn.setObjectName("PrimaryButton")
         reloc_btn.clicked.connect(self._choose_relocate)

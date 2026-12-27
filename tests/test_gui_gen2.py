@@ -1,0 +1,177 @@
+"""Headless pytest-qt tests dedicated to Generation 2 UI Overhaul."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from labenv.core import scanner
+from labenv.core.broker import LabEnvBroker
+from labenv.core.i18n import SUPPORTED_LOCALES, load_locale_catalog
+from labenv.core.models import InstalledPackage, UpdateCheckResult
+from labenv.ui.theme.manager import ThemeManager
+from labenv.ui.theme.tokens import LIGHT_TOKENS
+from labenv.ui.views.dialogs.bind_app_dialog import BindAppDialog
+from labenv.ui.views.main_window import MainWindow
+
+
+def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
+    broker = LabEnvBroker(data_root=tmp_path / "data")
+    tm = ThemeManager(initial_mode="light")
+    tm.apply()
+    win = MainWindow(broker, tm)
+    qtbot.addWidget(win)
+    win.show()
+    return win, broker
+
+
+def test_gen2_four_page_navigation_no_pro_mode_and_updates_badge(qtbot, tmp_path: Path) -> None:
+    win, _broker = _window(qtbot, tmp_path)
+    assert not hasattr(win, "pro_mode_check")
+    assert win.stack.count() == 4
+    assert len(win._nav_buttons) == 4
+
+    for idx in (0, 1, 2, 3):
+        win.switch_page(idx)
+        assert win.stack.currentIndex() == idx
+
+    # Simulate an available update -> nav_updates shows count badge (1)
+    chk = UpdateCheckResult(
+        target_type="manager",
+        target_id="labenv-manager",
+        github_repo="tico-Lin/LabEnv",
+        status="update_available",
+        current_version="0.2.2",
+        latest_version="0.3.0",
+    )
+    win.updates_vm._last_checks[("manager", "labenv-manager")] = chk
+    win.updates_vm.check_completed.emit(chk)
+    assert "(1)" in win.nav_updates.text()
+
+
+def test_gen2_actionable_empty_states_in_apps_and_envs(qtbot, tmp_path: Path) -> None:
+    win, broker = _window(qtbot, tmp_path)
+
+    # AppsView shows actionable empty state when 0 apps exist
+    assert win.apps_view.body_stack.currentIndex() == 0
+    assert win.apps_view.empty_state.action_btn.isVisible()
+
+    # ManagedEnvsPanel shows actionable empty state when 0 envs exist
+    win.switch_page(1)
+    assert win.envs_view.managed_panel.left_stack.currentIndex() == 0
+    assert win.envs_view.managed_panel.left_empty.action_btn.isVisible()
+
+    # Adding an env + app switches both views to Master-Detail splitter
+    broker.create_environment("e1")
+    script = tmp_path / "demo.py"
+    script.write_text("print('ok')\n", encoding="utf-8")
+    broker.bind_target(script, env_id="e1", app_id="demo-app", sync_dependencies=False)
+    win.envs_vm.refresh_envs()
+    win.apps_vm.refresh()
+
+    assert win.envs_view.managed_panel.left_stack.currentIndex() == 1
+    win.switch_page(0)
+    assert win.apps_view.body_stack.currentIndex() == 1
+    assert win.apps_view.apps_table.rowCount() == 1
+
+
+def test_gen2_bind_app_dialog_collapsed_advanced_and_group_summary(qtbot, tmp_path: Path) -> None:
+    script = tmp_path / "grouped.py"
+    script.write_text(
+        """# /// script
+# dependencies = ["requests>=2.31"]
+# [tool.labenv]
+# app_id = "grouped-tool"
+# display_name = "Grouped Tool"
+# env_group = "optics-lab"
+# ///
+print("ok")
+""",
+        encoding="utf-8",
+    )
+    dlg = BindAppDialog([], LIGHT_TOKENS, initial_path=script)
+    qtbot.addWidget(dlg)
+    dlg.show()
+
+    assert dlg.advanced_section.is_expanded() is False
+    assert dlg.env_mode_combo.currentData() == "isolated_new"
+    assert "Grouped Tool" in dlg.summary_lbl.text()
+    assert "optics-lab" in dlg.summary_lbl.text()
+    assert dlg.ok_btn.isEnabled() is True
+
+    dlg.advanced_section.set_expanded(True)
+    assert dlg.advanced_section.is_expanded() is True
+    assert dlg.app_id_edit.isVisible() is True
+
+
+def test_gen2_envs_three_segments_and_disk_scan_jump(qtbot, tmp_path: Path) -> None:
+    win, _broker = _window(qtbot, tmp_path)
+    win.switch_page(1)
+    assert win.envs_view.segment_stack.count() == 3
+
+    sys_path = str(tmp_path / "sys-py")
+    sys_exe = str(tmp_path / "sys-py" / "python")
+    item = scanner.ScannedEnv(
+        path=sys_path,
+        python_version="3.12.8",
+        disk_bytes=0,
+        broken=False,
+        isolated_from_manager=True,
+        kind="system_python",
+        source="fixed_path",
+        executable=sys_exe,
+    )
+    win.envs_view.system_panel.set_items([item])
+    win.envs_view.disk_scan_panel._results = [item]
+    win.envs_view.disk_scan_panel._render()
+
+    win.envs_view.switch_segment(2)
+    win.envs_view.disk_scan_panel.table.selectRow(0)
+    assert win.envs_view.disk_scan_panel.goto_sys_btn.isVisible() is True
+
+    # Clicking "Manage in System Python" switches to segment 1 and selects the matching row
+    win.envs_view.disk_scan_panel.goto_sys_btn.click()
+    assert win.envs_view.segment_stack.currentIndex() == 1
+    assert win.envs_view.system_panel.sys_table.currentRow() == 0
+
+    # Shared SystemPackagePanel handles selection + 3rd-party filter
+    panel = win.envs_view.system_panel.pkg_panel
+    panel.set_target(Path(sys_exe), label="Python 3.12.8", manageable=True)
+    panel.set_packages(
+        [
+            InstalledPackage("pip", "pip", "24.2", "orphan", (), "global"),
+            InstalledPackage("numpy", "numpy", "2.1.0", "orphan", (), "global"),
+            InstalledPackage("pytest", "pytest", "8.3.0", "orphan", (), "user_site"),
+        ]
+    )
+    panel.select_third_party_packages()
+    assert panel.checked_packages() == [("numpy", "global"), ("pytest", "user_site")]
+
+
+def test_gen2_activity_bar_default_collapsed_and_auto_opens_on_failure(qtbot, tmp_path: Path) -> None:
+    win, _broker = _window(qtbot, tmp_path)
+    assert win.terminal_drawer.isVisible() is False
+
+    win.toggle_logs_drawer()
+    assert win.terminal_drawer.isVisible() is True
+    win.toggle_logs_drawer()
+    assert win.terminal_drawer.isVisible() is False
+
+    def _boom(_ctx):
+        raise RuntimeError("GEN2_AUTO_OPEN_ERR")
+
+    win.task_runner.submit("Failing task", _boom)
+    qtbot.waitUntil(lambda: win.terminal_drawer.isVisible(), timeout=5000)
+    assert "GEN2_AUTO_OPEN_ERR" in win.terminal_drawer.console.toPlainText()
+
+
+def test_gen2_settings_view_seven_language_retranslation(qtbot, tmp_path: Path) -> None:
+    win, _broker = _window(qtbot, tmp_path)
+    win.switch_page(3)
+    for code in SUPPORTED_LOCALES:
+        win.lang_combo.setCurrentIndex(win.lang_combo.findData(code))
+        c = load_locale_catalog(code)
+        assert win.settings_view.title_lbl.text() == c["settings.title"]
+        assert win.settings_view.sec_appearance_lbl.text() == c["settings.sec.appearance"]
+        assert win.settings_view.sec_network_lbl.text() == c["settings.sec.network"]
+        assert win.settings_view.sec_diag_lbl.text() == c["settings.sec.diagnostics"]
+        assert win.toggle_log_btn.text() == c["activity.view_logs"]

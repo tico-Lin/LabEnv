@@ -304,6 +304,64 @@ QFrame#AlertBanner[level="success"] {{
     border-radius: 6px;
 }}
 
+QFrame#EmptyStateCard {{
+    background-color: {t.bg_surface};
+    border: 1.5px dashed {t.border_strong};
+    border-radius: 10px;
+}}
+
+QFrame#EmptyStateCard[dragHover="true"] {{
+    background-color: {t.accent_soft};
+    border-color: {t.accent};
+}}
+
+QFrame#CollapsibleSection {{
+    background-color: {t.bg_surface};
+    border: 1px solid {t.border_subtle};
+    border-radius: 8px;
+}}
+
+QPushButton#CollapsibleToggle {{
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 10px;
+    text-align: left;
+    color: {t.text_secondary};
+    font-weight: 600;
+}}
+
+QPushButton#CollapsibleToggle:hover {{
+    background-color: {t.bg_elevated};
+    color: {t.text_primary};
+}}
+
+QFrame#ActivityBar {{
+    background-color: {t.bg_sidebar};
+    border-top: 1px solid {t.border_subtle};
+}}
+
+QPushButton#SegmentButton {{
+    background-color: {t.bg_sidebar};
+    color: {t.text_secondary};
+    border: 1px solid {t.border_subtle};
+    border-radius: 6px;
+    padding: 6px 14px;
+    font-weight: 500;
+}}
+
+QPushButton#SegmentButton:hover {{
+    background-color: {t.bg_elevated};
+    color: {t.text_primary};
+}}
+
+QPushButton#SegmentButton[active="true"] {{
+    background-color: {t.accent_soft};
+    color: {t.accent};
+    border: 1px solid {t.accent};
+    font-weight: 600;
+}}
+
 QStatusBar {{
     background-color: {t.bg_sidebar};
     color: {t.text_secondary};

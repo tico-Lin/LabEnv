@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Generation 2 UI Overhaul (`labenv.ui`)**:
+  - Removed the global "Pro Mode" toggle (`Settings.ui_mode` preserved for backwards compatibility with older `settings.json` files) in favor of contextual progressive disclosure (`CollapsibleSection`).
+  - Slimmed `MainWindow` sidebar down to 4 navigation items (`Apps`, `Environments`, `Updates` with live available-update count badge, and bottom `Settings`). Moved Appearance, 7-language selector, offline mode, `uv cache prune`, and diagnostics export into dedicated `SettingsView`.
+  - Replaced the always-open console with a single-line bottom `ActivityBar` and on-demand `TerminalDrawer` (collapsed by default, automatically opens and scrolls to bottom on task failure or UI error).
+  - Rebuilt `AppsView` as a Master-Detail workspace with actionable `EmptyStateWidget` (drag-and-drop enabled), 1 primary CTA (`Add App`), inline per-row `Run` button, detail dependency check table, and collapsible extensions section. Simplified `BindAppDialog` to 1-click Auto-Setup with collapsed `Advanced Options`.
+  - Unified `EnvsView` into a 3-segment workspace (`Managed Envs` Master-Detail, `System Python & Tools` single source of truth using shared `SystemPackagePanel`, and embedded `Disk Scan` replacing the standalone 30 KB `ScanDialog` with a slim compatibility wrapper).
+  - Streamlined `UpdatesView` with 1 top primary CTA, selection status summary, tooltips, and clear secondary actions.
+  - Added reusable `EmptyStateWidget`, `CollapsibleSection`, and `SystemPackagePanel` (< 200 lines each) and split `EnvsView` sub-panels under `src/labenv/ui/views/envs/` (< 300 lines each), synchronized across all 7 languages.
+  - Core engine, SQLite schema, CLI contract, and Zero-Qt core guarantee remain 100% unchanged.
+
 ### Added
 - **Safe Environment Removal Lifecycle** (`labenv.core.env_ops`, `labenv.core.registry`, `labenv.core.broker`, `cli.py`, `EnvsView`, `RemoveEnvDialog`):
   - Added `remove_environment(broker, env_id, *, delete_files=False, unbind_apps=False)` with self-isolation guard, `ActiveProcessTracker` busy check (`ResourceBusyError`), bound app/extension blocking, atomic SQLite unbind + delete, and Windows-safe directory removal only when `delete_files=True`.

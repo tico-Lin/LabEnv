@@ -1,4 +1,4 @@
-"""Offscreen GUI tests for v0.2.0: scan dialog (full-machine/streaming/metadata), offline toggle, diagnostics export."""
+"""Offscreen GUI tests for v0.2.0 scan panel (embedded & ScanDialog wrapper), offline toggle, and diagnostics."""
 
 from __future__ import annotations
 
@@ -25,6 +25,13 @@ def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
     return win, broker
 
 
+def _open_scan(win: MainWindow) -> ScanDialog:
+    dlg = ScanDialog(win.broker, tokens=win.theme_manager.tokens, i18n=win.language_manager, on_adopted=win.envs_vm.refresh_envs, parent=win)
+    win.language_manager.language_changed.connect(lambda _l: dlg.retranslate_ui())
+    dlg.open()
+    return dlg
+
+
 def test_scan_dialog_lists_broken_env_and_retranslates(qtbot, tmp_path: Path) -> None:
     win, _broker = _window(qtbot, tmp_path)
     venv = tmp_path / "proj" / ".venv"
@@ -32,7 +39,7 @@ def test_scan_dialog_lists_broken_env_and_retranslates(qtbot, tmp_path: Path) ->
     (venv / "Scripts").mkdir(parents=True)
     (venv / "pyvenv.cfg").write_text("home = /nonexistent\nversion = 3.12.0\n", encoding="utf-8")
 
-    dlg = win.envs_view.open_scan_dialog()
+    dlg = _open_scan(win)
     dlg.scan_paths([tmp_path / "proj"])
     qtbot.waitUntil(lambda: dlg.table.rowCount() == 1, timeout=10000)
     dlg.wait_idle()
@@ -45,7 +52,6 @@ def test_scan_dialog_lists_broken_env_and_retranslates(qtbot, tmp_path: Path) ->
     for code in SUPPORTED_LOCALES:
         win.lang_combo.setCurrentIndex(win.lang_combo.findData(code))
         c = load_locale_catalog(code)
-        assert win.envs_view.scan_btn.text() == c["envs.scan_btn"]
         assert dlg.quick_scan_btn.text() == c["scan.quick_btn"]
         assert dlg.full_scan_btn.text() == c["scan.full_btn"]
         assert dlg.run_btn.text() == c["scan.run_btn"]
@@ -68,11 +74,9 @@ def test_scan_dialog_loads_packages_from_broken_venv_metadata(qtbot, tmp_path: P
     (venv / "pyvenv.cfg").write_text("home = /nonexistent\nversion = 3.12.0\n", encoding="utf-8")
     dist = venv / "lib" / "python3.12" / "site-packages" / "numpy-2.1.0.dist-info"
     dist.mkdir(parents=True)
-    (dist / "METADATA").write_text(
-        "Metadata-Version: 2.1\nName: numpy\nVersion: 2.1.0\n", encoding="utf-8"
-    )
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: numpy\nVersion: 2.1.0\n", encoding="utf-8")
 
-    dlg = win.envs_view.open_scan_dialog()
+    dlg = _open_scan(win)
     dlg.scan_paths([tmp_path / "broken_meta"])
     qtbot.waitUntil(lambda: dlg.table.rowCount() == 1 and not dlg.stop_btn.isEnabled(), timeout=10000)
     dlg.wait_idle()
@@ -93,12 +97,8 @@ def test_scan_dialog_stop_scan_preserves_partial_results(qtbot, tmp_path: Path, 
             if cancel_token.is_cancelled:
                 break
             item = scanner.ScannedEnv(
-                path=str(tmp_path / f"env-{idx}"),
-                python_version="3.12.0",
-                disk_bytes=0,
-                broken=False,
-                kind="venv",
-                source="quick_scan",
+                path=str(tmp_path / f"env-{idx}"), python_version="3.12.0",
+                disk_bytes=0, broken=False, kind="venv", source="quick_scan",
             )
             out.append(item)
             on_progress(item.path)
@@ -106,8 +106,8 @@ def test_scan_dialog_stop_scan_preserves_partial_results(qtbot, tmp_path: Path, 
             time.sleep(0.15)
         return out
 
-    monkeypatch.setattr("labenv.ui.views.dialogs.scan_dialog.scan_environments", _slow_scan)
-    dlg = win.envs_view.open_scan_dialog()
+    monkeypatch.setattr("labenv.ui.views.envs.disk_scan_panel.scan_environments", _slow_scan)
+    dlg = _open_scan(win)
     dlg.start_quick_scan()
     qtbot.waitUntil(lambda: dlg.table.rowCount() >= 1, timeout=5000)
     assert dlg.stop_btn.isEnabled()
@@ -121,75 +121,47 @@ def test_scan_dialog_stop_scan_preserves_partial_results(qtbot, tmp_path: Path, 
 
 def test_scan_dialog_adopt_blocks_manager_runtime(qtbot, tmp_path: Path) -> None:
     win, broker = _window(qtbot, tmp_path)
-    dlg = win.envs_view.open_scan_dialog()
+    dlg = _open_scan(win)
     dlg.scan_paths([Path(sys.prefix)])
     qtbot.waitUntil(lambda: dlg.table.rowCount() >= 1, timeout=20000)
     dlg.wait_idle()
-    idx = next(
-        i for i, e in enumerate(dlg._results) if Path(e.path).resolve() == Path(sys.prefix).resolve()
-    )
+    idx = next(i for i, e in enumerate(dlg._results) if Path(e.path).resolve() == Path(sys.prefix).resolve())
     dlg.table.selectRow(idx)
     assert not dlg.adopt_btn.isEnabled()
     dlg.adopt_selected()
     assert broker.registry.list_environments() == []
-    assert dlg.summary_lbl.text()  # error text shown, nothing registered
+    assert dlg.summary_lbl.text()
     dlg.close()
 
 
 def test_scan_dialog_type_filter_and_adopt_guard(qtbot, tmp_path: Path) -> None:
     win, _broker = _window(qtbot, tmp_path)
-    dlg = win.envs_view.open_scan_dialog()
-    dlg._results = [
-        scanner.ScannedEnv(
-            path=str(tmp_path / "ok-venv"), python_version="3.12.5", disk_bytes=0,
-            broken=False, isolated_from_manager=True, kind="venv", source="quick_scan",
-        ),
-        scanner.ScannedEnv(
-            path=str(tmp_path / "broken-venv"), python_version="3.12.5", disk_bytes=0,
-            broken=True, isolated_from_manager=True, kind="venv", source="quick_scan",
-        ),
-        scanner.ScannedEnv(
-            path=str(tmp_path / "conda-env"), python_version="3.11.9", disk_bytes=0,
-            broken=False, isolated_from_manager=True, kind="conda", source="quick_scan",
-        ),
-        scanner.ScannedEnv(
-            path=str(tmp_path / "sys-py"), python_version="3.12.0", disk_bytes=0,
-            broken=False, isolated_from_manager=True, kind="system_python", source="winreg_pep514",
-        ),
-        scanner.ScannedEnv(
-            path=str(tmp_path / "pipx-ruff"), python_version="3.12.5", disk_bytes=0,
-            broken=False, isolated_from_manager=True, kind="pipx_tool", source="pipx",
-            tool_name="ruff", tool_version="0.8.2",
-        ),
-        scanner.ScannedEnv(
-            path=str(tmp_path / "uv-httpie"), python_version="3.12.5", disk_bytes=0,
-            broken=False, isolated_from_manager=True, kind="uv_tool", source="uv_tool",
-            tool_name="httpie", tool_version="3.2.4",
-        ),
+    dlg = _open_scan(win)
+    dlg.panel._results = [
+        scanner.ScannedEnv(path=str(tmp_path / "ok-venv"), python_version="3.12.5", disk_bytes=0, broken=False, isolated_from_manager=True, kind="venv", source="quick_scan"),
+        scanner.ScannedEnv(path=str(tmp_path / "broken-venv"), python_version="3.12.5", disk_bytes=0, broken=True, isolated_from_manager=True, kind="venv", source="quick_scan"),
+        scanner.ScannedEnv(path=str(tmp_path / "conda-env"), python_version="3.11.9", disk_bytes=0, broken=False, isolated_from_manager=True, kind="conda", source="quick_scan"),
+        scanner.ScannedEnv(path=str(tmp_path / "sys-py"), python_version="3.12.0", disk_bytes=0, broken=False, isolated_from_manager=True, kind="system_python", source="winreg_pep514"),
+        scanner.ScannedEnv(path=str(tmp_path / "pipx-ruff"), python_version="3.12.5", disk_bytes=0, broken=False, isolated_from_manager=True, kind="pipx_tool", source="pipx", tool_name="ruff", tool_version="0.8.2"),
+        scanner.ScannedEnv(path=str(tmp_path / "uv-httpie"), python_version="3.12.5", disk_bytes=0, broken=False, isolated_from_manager=True, kind="uv_tool", source="uv_tool", tool_name="httpie", tool_version="3.2.4"),
     ]
-    dlg._render()
+    dlg.panel._render()
     assert dlg.table.rowCount() == 6
 
-    # Only healthy isolated .venv enables adopt_btn; all others remain read-only for packages.
-    expected_adopt = [True, False, False, False, False, False]
-    for row, should_enable in enumerate(expected_adopt):
+    for row, should_enable in enumerate([True, False, False, False, False, False]):
         dlg.table.selectRow(row)
         assert dlg.adopt_btn.isEnabled() is should_enable
         assert dlg.packages_btn.isEnabled() is True
 
-    # Verify all 5 type-filter modes.
     for mode, expected_count in (("all", 6), ("venv", 2), ("conda", 1), ("system_python", 1), ("tools", 2)):
-        idx = dlg.filter_combo.findData(mode)
-        assert idx >= 0
-        dlg.filter_combo.setCurrentIndex(idx)
+        dlg.filter_combo.setCurrentIndex(dlg.filter_combo.findData(mode))
         assert dlg.table.rowCount() == expected_count
         if mode == "tools":
             dlg.table.selectRow(0)
-            assert dlg._selected().kind == "pipx_tool"
+            assert dlg.panel._selected().kind == "pipx_tool"
             assert not dlg.adopt_btn.isEnabled()
             assert dlg.packages_btn.isEnabled()
 
-    # Verify 7-language retranslation of filter_lbl and all 5 filter_combo items.
     for code in SUPPORTED_LOCALES:
         win.lang_combo.setCurrentIndex(win.lang_combo.findData(code))
         c = load_locale_catalog(code)
@@ -204,6 +176,7 @@ def test_scan_dialog_type_filter_and_adopt_guard(qtbot, tmp_path: Path) -> None:
 
 def test_offline_toggle_persists_and_retranslates(qtbot, tmp_path: Path) -> None:
     win, broker = _window(qtbot, tmp_path)
+    win.switch_page(3)
     assert not win.offline_check.isChecked()
     win.offline_check.setChecked(True)
     assert broker.settings.offline_mode is True and broker.uv.offline is True
@@ -225,30 +198,22 @@ def test_scan_dialog_full_scan_defers_size_and_computes_on_load_packages(
     dist = venv / "lib" / "python3.12" / "site-packages" / "demo-1.0.0.dist-info"
     dist.mkdir(parents=True)
     (venv / "pyvenv.cfg").write_text("home = /nonexistent\nversion = 3.12.0\n", encoding="utf-8")
-    (dist / "METADATA").write_text(
-        "Metadata-Version: 2.1\nName: demo\nVersion: 1.0.0\n", encoding="utf-8"
-    )
-    payload_file = venv / "blob.bin"
-    payload_file.write_bytes(b"x" * 204800)
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: demo\nVersion: 1.0.0\n", encoding="utf-8")
+    (venv / "blob.bin").write_bytes(b"x" * 204800)
 
     captured_kwargs: list[dict] = []
 
     def _fake_scan(_roots, **kwargs):
         captured_kwargs.append(kwargs)
         item = scanner.ScannedEnv(
-            path=str(venv),
-            python_version="3.12.0",
-            disk_bytes=0,
-            broken=False,
-            kind="venv",
-            source="full_scan",
+            path=str(venv), python_version="3.12.0", disk_bytes=0, broken=False, kind="venv", source="full_scan",
         )
         kwargs["on_found"](item)
         return [item]
 
-    monkeypatch.setattr("labenv.ui.views.dialogs.scan_dialog.scan_environments", _fake_scan)
+    monkeypatch.setattr("labenv.ui.views.envs.disk_scan_panel.scan_environments", _fake_scan)
     win, _broker = _window(qtbot, tmp_path)
-    dlg = win.envs_view.open_scan_dialog()
+    dlg = _open_scan(win)
     dlg.start_full_scan()
     qtbot.waitUntil(lambda: dlg.table.rowCount() == 1 and not dlg.stop_btn.isEnabled(), timeout=5000)
     dlg.wait_idle()

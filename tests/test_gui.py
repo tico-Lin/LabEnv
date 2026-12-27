@@ -200,7 +200,11 @@ def test_bind_app_dialog_kebab_validation_and_tier1_discovery(qtbot, tmp_path: P
     assert dlg.ok_btn.isEnabled() is True
     req = dlg.build_request()
     assert req.app_id == "xas-plotter"
-    assert req.env_id == "science-py312"
+    assert req.env_mode == "isolated_new"
+    assert req.env_id == "env-xas-plotter"
+    assert req.auto_create_env is True
+    dlg.env_mode_combo.setCurrentIndex(dlg.env_mode_combo.findData("existing"))
+    assert dlg.build_request().env_id == "science-py312"
 
 
 def test_conflict_blocking_and_version_drift_dialogs(qtbot) -> None:
@@ -378,12 +382,17 @@ def test_live_language_switching_across_all_supported_locales(qtbot, tmp_path: P
         assert win.nav_apps.text() == cat["nav.apps"]
         assert win.nav_envs.text() == cat["nav.envs"]
         assert win.nav_updates.text() == cat["nav.updates"]
+        assert win.nav_settings.text() == cat["nav.settings"]
 
-        assert win.apps_view.apps_table.horizontalHeaderItem(0).text() == cat["apps.col.app_id"]
-        assert win.envs_view.tabs.tabText(0) == cat["envs.tab.venv_pkgs"]
-        assert win.envs_view.tabs.tabText(1) == cat["envs.tab.claims"]
-        assert win.envs_view.tabs.tabText(2) == cat["envs.tab.host"]
+        assert win.apps_view.apps_table.horizontalHeaderItem(0).text() == cat["apps.col.display_name"]
+        assert win.envs_view.seg_managed_btn.text() == cat["envs.seg.managed"]
+        assert win.envs_view.seg_system_btn.text() == cat["envs.seg.system"]
+        assert win.envs_view.seg_scan_btn.text() == cat["envs.seg.scan"]
+        assert win.envs_view.managed_panel.tabs.tabText(0) == cat["envs.tab.venv_pkgs"]
+        assert win.envs_view.managed_panel.tabs.tabText(1) == cat["envs.tab.bound_apps"]
         assert win.updates_view.table.horizontalHeaderItem(0).text() == cat["updates.col.tier"]
+        assert win.settings_view.title_lbl.text() == cat["settings.title"]
         assert win.terminal_drawer._clear_btn.text() == cat["terminal.clear"]
         assert win.terminal_drawer._cancel_btn.text() == cat["terminal.cancel"]
+
 

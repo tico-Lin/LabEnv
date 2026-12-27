@@ -241,7 +241,11 @@ class EnvsViewModel(QObject):
 
         def _on_ok(res) -> None:
             self.status_message.emit(
-                self._t("vm.status.removed_env", env_id=res.env_id)
+                self._t(
+                    "vm.status.removed_env",
+                    env_id=res.env_id,
+                    files_deleted=str(res.files_deleted).lower(),
+                )
             )
             self.refresh_envs()
 

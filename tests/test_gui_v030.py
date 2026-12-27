@@ -103,11 +103,11 @@ def test_envs_view_remove_button_enabled_on_selection(qtbot, tmp_path: Path) -> 
     view = EnvsView(vm, LIGHT_TOKENS, i18n=i18n)
     qtbot.addWidget(view)
 
-    assert view.remove_btn.isEnabled() is False
-    assert view.remove_btn.objectName() == "DangerButton"
-    assert view.tabs.tabText(2) == "系統 Python"
+    assert view.managed_panel.remove_btn.isEnabled() is False
+    assert view.managed_panel.remove_btn.objectName() == "DangerButton"
+    assert view.seg_system_btn.text() == "系統 Python 與工具"
 
     vm.refresh_envs()
-    assert view.envs_table.rowCount() == 1
-    view.envs_table.selectRow(0)
-    assert view.remove_btn.isEnabled() is True
+    assert view.managed_panel.envs_table.rowCount() == 1
+    view.managed_panel.envs_table.selectRow(0)
+    assert view.managed_panel.remove_btn.isEnabled() is True
