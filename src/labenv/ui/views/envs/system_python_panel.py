@@ -43,6 +43,8 @@ class SystemPythonPanel(QWidget):
         self._items: list[ScannedEnv] = []
         self._loaded_once = False
         self._pending_select_path: str | None = None
+        self._scan_gen: int = 0
+        self._pkg_gen: int = 0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -119,6 +121,8 @@ class SystemPythonPanel(QWidget):
 
     def scan_system(self) -> str:
         self._loaded_once = True
+        self._scan_gen += 1
+        gen = self._scan_gen
         self.rescan_btn.setEnabled(False)
 
         def _work(_ctx):
@@ -127,6 +131,8 @@ class SystemPythonPanel(QWidget):
             return found
 
         def _ok(items: list[ScannedEnv]) -> None:
+            if gen != self._scan_gen:
+                return
             self.rescan_btn.setEnabled(True)
             self._items = items
             self._render_list()
@@ -136,6 +142,8 @@ class SystemPythonPanel(QWidget):
                 self.select_python_by_path(target)
 
         def _err(exc: Exception) -> None:
+            if gen != self._scan_gen:
+                return
             self.rescan_btn.setEnabled(True)
             self.vm.error_occurred.emit(str(exc))
 
@@ -146,6 +154,8 @@ class SystemPythonPanel(QWidget):
     def set_items(self, items: list[ScannedEnv]) -> None:
         """Populate discovered interpreters directly (useful for testing and external refreshes)."""
         self._loaded_once = True
+        self._scan_gen += 1
+        self.rescan_btn.setEnabled(True)
         self._items = list(items)
         self._render_list()
 
@@ -201,6 +211,7 @@ class SystemPythonPanel(QWidget):
     def _on_selected(self) -> None:
         item = self._selected_item()
         if item is None:
+            self._pkg_gen += 1
             self.pkg_panel.set_target(None, manageable=False)
             self.pkg_panel.set_packages([])
             return
@@ -223,9 +234,20 @@ class SystemPythonPanel(QWidget):
         item = self._selected_item()
         if item is None:
             return
+        self._pkg_gen += 1
+        gen = self._pkg_gen
+
+        def _ok(pkgs) -> None:
+            if gen == self._pkg_gen:
+                self.pkg_panel.set_packages(pkgs)
+
+        def _err(e: Exception) -> None:
+            if gen == self._pkg_gen:
+                self.vm.error_occurred.emit(str(e))
+
         self.vm.tasks.submit(
             self._t("vm.task.inspect_host_pkgs", version=item.python_version or "?"),
             lambda _ctx: deep_list_packages(None, item),
-            on_success=lambda pkgs: self.pkg_panel.set_packages(pkgs),
-            on_error=lambda e: self.vm.error_occurred.emit(str(e)),
+            on_success=_ok,
+            on_error=_err,
         )

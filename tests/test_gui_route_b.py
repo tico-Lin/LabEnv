@@ -23,7 +23,7 @@ def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
     broker = LabEnvBroker(data_root=tmp_path / "data")
     tm = ThemeManager(initial_mode="light")
     tm.apply()
-    win = MainWindow(broker, tm)
+    win = MainWindow(broker, tm, confirm_close_callback=lambda _items: True)
     qtbot.addWidget(win)
     win.show()
     return win, broker
@@ -180,7 +180,10 @@ def test_merge_envs_dialog_distinct_validation(qtbot, tmp_path: Path) -> None:
     assert req.delete_source is True
 
 
-def test_system_python_panel_elevated_gate_and_shared_batch_selection(qtbot, tmp_path: Path) -> None:
+def test_system_python_panel_elevated_gate_and_shared_batch_selection(qtbot, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("labenv.ui.views.envs.system_python_panel.discover_system_pythons", lambda: [])
+    monkeypatch.setattr("labenv.ui.views.envs.system_python_panel.discover_cli_tools", lambda: [])
+    monkeypatch.setattr("labenv.ui.views.envs.system_python_panel.deep_list_packages", lambda _u, _e: [])
     win, _broker = _window(qtbot, tmp_path)
     win.switch_page(1)
     win.envs_view.switch_segment(1)
@@ -200,6 +203,7 @@ def test_system_python_panel_elevated_gate_and_shared_batch_selection(qtbot, tmp
         assert pkg_panel.elevated_btn.isEnabled() is should_enable
 
     sys_panel.sys_table.selectRow(0)
+    qtbot.waitUntil(lambda: not win.task_runner.has_active_tasks(), timeout=5000)
     pkg_panel.set_packages(
         [
             InstalledPackage("pip", "pip", "24.2", "orphan", (), "global"),

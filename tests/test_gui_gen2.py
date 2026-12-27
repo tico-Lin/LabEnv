@@ -18,7 +18,7 @@ def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
     broker = LabEnvBroker(data_root=tmp_path / "data")
     tm = ThemeManager(initial_mode="light")
     tm.apply()
-    win = MainWindow(broker, tm)
+    win = MainWindow(broker, tm, confirm_close_callback=lambda _items: True)
     qtbot.addWidget(win)
     win.show()
     return win, broker
@@ -103,7 +103,8 @@ print("ok")
     assert dlg.app_id_edit.isVisible() is True
 
 
-def test_gen2_envs_three_segments_and_disk_scan_jump(qtbot, tmp_path: Path) -> None:
+def test_gen2_envs_three_segments_and_disk_scan_jump(qtbot, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("labenv.ui.views.envs.system_python_panel.deep_list_packages", lambda _u, _e: [])
     win, _broker = _window(qtbot, tmp_path)
     win.switch_page(1)
     assert win.envs_view.segment_stack.count() == 3
@@ -132,6 +133,7 @@ def test_gen2_envs_three_segments_and_disk_scan_jump(qtbot, tmp_path: Path) -> N
     win.envs_view.disk_scan_panel.goto_sys_btn.click()
     assert win.envs_view.segment_stack.currentIndex() == 1
     assert win.envs_view.system_panel.sys_table.currentRow() == 0
+    qtbot.waitUntil(lambda: not win.task_runner.has_active_tasks(), timeout=5000)
 
     # Shared SystemPackagePanel handles selection + 3rd-party filter
     panel = win.envs_view.system_panel.pkg_panel
@@ -160,7 +162,10 @@ def test_gen2_activity_bar_default_collapsed_and_auto_opens_on_failure(qtbot, tm
         raise RuntimeError("GEN2_AUTO_OPEN_ERR")
 
     win.task_runner.submit("Failing task", _boom)
-    qtbot.waitUntil(lambda: win.terminal_drawer.isVisible(), timeout=5000)
+    qtbot.waitUntil(
+        lambda: win.terminal_drawer.isVisible() and not win.task_runner.has_active_tasks(),
+        timeout=5000,
+    )
     assert "GEN2_AUTO_OPEN_ERR" in win.terminal_drawer.console.toPlainText()
 
 

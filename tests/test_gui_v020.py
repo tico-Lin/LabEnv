@@ -19,7 +19,7 @@ def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
     broker = LabEnvBroker(data_root=tmp_path / "data")
     tm = ThemeManager(initial_mode="light")
     tm.apply()
-    win = MainWindow(broker, tm)
+    win = MainWindow(broker, tm, confirm_close_callback=lambda _items: True)
     qtbot.addWidget(win)
     win.show()
     return win, broker

@@ -111,3 +111,4 @@ def test_envs_view_remove_button_enabled_on_selection(qtbot, tmp_path: Path) -> 
     assert view.managed_panel.envs_table.rowCount() == 1
     view.managed_panel.envs_table.selectRow(0)
     assert view.managed_panel.remove_btn.isEnabled() is True
+    qtbot.waitUntil(lambda: not vm.tasks.has_active_tasks(), timeout=5000)
