@@ -843,12 +843,12 @@ def test_extension_update_and_manager_self_update_helper_rollback(
     assert ext_rb.new_version == "0.1.0"
 
     # ---- Manager Update + Detached self_update_helper.py (Passing & Auto-Rollback) ----
-    mgr_zip = _make_zip_bytes({"README.txt": "LabEnv 0.2.5\n"})
+    mgr_zip = _make_zip_bytes({"README.txt": "LabEnv 99.0.0\n"})
     transport.register_release(
         "my-lab/labenv",
-        tag="v0.2.5",
-        body="LabEnv 0.2.5 release",
-        assets=[("labenv-manager-v0.2.5-any.zip", mgr_zip, False)],
+        tag="v99.0.0",
+        body="LabEnv 99.0.0 release",
+        assets=[("labenv-manager-v99.0.0-any.zip", mgr_zip, False)],
     )
     mgr_check = broker.updater.check_update(
         "manager", "labenv-manager", github_repo="my-lab/labenv"
@@ -860,7 +860,7 @@ def test_extension_update_and_manager_self_update_helper_rollback(
     )
     assert broker.paths.manager_active_slot_json.is_file()
     ptr_data = json.loads(broker.paths.manager_active_slot_json.read_text(encoding="utf-8"))
-    assert ptr_data["active_version"] == "0.2.5"
+    assert ptr_data["active_version"] == "99.0.0"
     assert Path(ptr_data["active_slot"]) == mgr_applied.active_slot
 
     # Test detached helper script directly: passing healthcheck -> switches to 0.3.0.

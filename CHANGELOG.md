@@ -7,23 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **Bundled `tools/uv` Discovery Without System `PATH` & Non-ASCII Windows UTF-8 Hardening** (`labenv.core.uv_engine`, `labenv.core.paths`, `labenv.core.broker`, `labenv.core.launcher`, `installers/install.cmd`, `installers/install.sh`):
-  - Fixed `UvEngine._resolve_uv_binary()` to resolve in order: explicit `uv_binary` / `settings.uv_binary_path`, `LABENV_UV_BIN`, `<DATA_ROOT>/tools/uv/uv(.exe)`, `<DATA_ROOT>/bin/uv(.exe)`, and system `PATH`, and to report every checked `tools/uv` and `bin` path on failure.
-  - Added `DataPaths.tools_dir` / `DataPaths.tools_uv_dir` and wired `tools_uv_dir` from `LabEnvBroker`.
-  - Updated `install.cmd` and `install.sh` to verify downloaded `uv` executability, flatten nested archive extraction on Windows, seed `uv_binary_path` in `settings.json` when empty, default `PYTHONUTF8=1` in launcher/wrappers, emit pure-ASCII relative `%LE_ROOT%` `.cmd` wrappers under `chcp 65001`, avoid non-ASCII `set /p` round-trips, and read `install_manifest.txt` with `-Encoding UTF8`.
-  - Added clean-`PATH` `tools/uv` regression tests and dual-platform CI `labenv --json doctor` guards (including a non-ASCII install path on `windows-latest`).
+_Nothing yet._
 
-### Changed
-- **Generation 2 UI Overhaul (`labenv.ui`)**:
-  - Removed the global "Pro Mode" toggle (`Settings.ui_mode` preserved for backwards compatibility with older `settings.json` files) in favor of contextual progressive disclosure (`CollapsibleSection`).
-  - Slimmed `MainWindow` sidebar down to 4 navigation items (`Apps`, `Environments`, `Updates` with live available-update count badge, and bottom `Settings`). Moved Appearance, 7-language selector, offline mode, `uv cache prune`, and diagnostics export into dedicated `SettingsView`.
-  - Replaced the always-open console with a single-line bottom `ActivityBar` and on-demand `TerminalDrawer` (collapsed by default, automatically opens and scrolls to bottom on task failure or UI error).
-  - Rebuilt `AppsView` as a Master-Detail workspace with actionable `EmptyStateWidget` (drag-and-drop enabled), 1 primary CTA (`Add App`), inline per-row `Run` button, detail dependency check table, and collapsible extensions section. Simplified `BindAppDialog` to 1-click Auto-Setup with collapsed `Advanced Options`.
-  - Unified `EnvsView` into a 3-segment workspace (`Managed Envs` Master-Detail, `System Python & Tools` single source of truth using shared `SystemPackagePanel`, and embedded `Disk Scan` replacing the standalone 30 KB `ScanDialog` with a slim compatibility wrapper).
-  - Streamlined `UpdatesView` with 1 top primary CTA, selection status summary, tooltips, and clear secondary actions.
-  - Added reusable `EmptyStateWidget`, `CollapsibleSection`, and `SystemPackagePanel` (< 200 lines each) and split `EnvsView` sub-panels under `src/labenv/ui/views/envs/` (< 300 lines each), synchronized across all 7 languages.
-  - Core engine, SQLite schema, CLI contract, and Zero-Qt core guarantee remain 100% unchanged.
+## [0.3.0] - 2026-12-28
 
 ### Added
 - **Safe Environment Removal Lifecycle** (`labenv.core.env_ops`, `labenv.core.registry`, `labenv.core.broker`, `cli.py`, `EnvsView`, `RemoveEnvDialog`):
@@ -36,12 +22,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Zero-Qt validator supporting `--json` and `--run-healthcheck` (3s timeout, JSON schema check for `status`, `app_id`, `version`), plus AST checks for unguarded top-level third-party imports before `--labenv-healthcheck` (`FAIL` with line number), unguarded runtime `pip install` outside `LABENV_MANAGED` (`WARN`), and hardcoded home paths without `LABENV_APP_DATA_DIR` (`WARN`).
 
 ### Changed
+- **Generation 2 UI Overhaul (`labenv.ui`)**:
+  - Removed the global "Pro Mode" toggle (`Settings.ui_mode` preserved for backwards compatibility with older `settings.json` files) in favor of contextual progressive disclosure (`CollapsibleSection`).
+  - Slimmed `MainWindow` sidebar down to 4 navigation items (`Apps`, `Environments`, `Updates` with live available-update count badge, and bottom `Settings`). Moved Appearance, 7-language selector, offline mode, `uv cache prune`, and diagnostics export into dedicated `SettingsView`.
+  - Replaced the always-open console with a single-line bottom `ActivityBar` and on-demand `TerminalDrawer` (collapsed by default, automatically opens and scrolls to bottom on task failure or UI error).
+  - Rebuilt `AppsView` as a Master-Detail workspace with actionable `EmptyStateWidget` (drag-and-drop enabled), 1 primary CTA (`Add App`), inline per-row `Run` button, detail dependency check table, and collapsible extensions section. Simplified `BindAppDialog` to 1-click Auto-Setup with collapsed `Advanced Options`.
+  - Unified `EnvsView` into a 3-segment workspace (`Managed Envs` Master-Detail, `System Python & Tools` single source of truth using shared `SystemPackagePanel`, and embedded `Disk Scan` replacing the standalone 30 KB `ScanDialog` with a slim compatibility wrapper).
+  - Streamlined `UpdatesView` with 1 top primary CTA, selection status summary, tooltips, and clear secondary actions.
+  - Added reusable `EmptyStateWidget`, `CollapsibleSection`, and `SystemPackagePanel` (< 200 lines each) and split `EnvsView` sub-panels under `src/labenv/ui/views/envs/` (< 300 lines each), synchronized across all 7 languages.
+  - Core engine, SQLite schema, CLI contract, and Zero-Qt core guarantee remain 100% unchanged.
 - **7-Language UI Terminology Overhaul** (`src/labenv/core/locales/*.json`):
   - Removed contradictory `"Read-Only"` / `"唯讀"` / `"只读"` labels from system Python tabs and actions, removed `Tier 1/2/3` codes from `EnvsView` package tabs, and replaced internal/bureaucratic phrasing with clear, consistent terms across all 7 languages.
 - **Human + LLM 7-Language Integration Standard (`v2.0.0`)**:
   - Rewrote root `INTEGRATION_STANDARD.md` in English and added 6 localized specs (`docs/INTEGRATION_STANDARD.{zh-TW,zh-CN,ja,ko,de,fr}.md`) featuring RFC 2119 quick contracts, Field Support Matrix, healthcheck ordering rule, legacy config migration rule, `optional_dependencies`, and `labenv validate <path> --json`.
   - Updated all 6 `docs/README.*.md` files to link directly to their corresponding language specification.
 
+### Fixed
+- **Bundled `tools/uv` Discovery Without System `PATH` & Non-ASCII Windows UTF-8 Hardening** (`labenv.core.uv_engine`, `labenv.core.paths`, `labenv.core.broker`, `labenv.core.launcher`, `installers/install.cmd`, `installers/install.sh`):
+  - Fixed `UvEngine._resolve_uv_binary()` to resolve in order: explicit `uv_binary` / `settings.uv_binary_path`, `LABENV_UV_BIN`, `<DATA_ROOT>/tools/uv/uv(.exe)`, `<DATA_ROOT>/bin/uv(.exe)`, and system `PATH`, and to report every checked `tools/uv` and `bin` path on failure.
+  - Added `DataPaths.tools_dir` / `DataPaths.tools_uv_dir` and wired `tools_uv_dir` from `LabEnvBroker`.
+  - Updated `install.cmd` and `install.sh` to verify downloaded `uv` executability, flatten nested archive extraction on Windows, seed `uv_binary_path` in `settings.json` when empty, default `PYTHONUTF8=1` in launcher/wrappers, emit pure-ASCII relative `%LE_ROOT%` `.cmd` wrappers under `chcp 65001`, avoid non-ASCII `set /p` round-trips, and read `install_manifest.txt` with `-Encoding UTF8`.
+  - Added clean-`PATH` `tools/uv` regression tests and dual-platform CI `labenv --json doctor` guards (including a non-ASCII install path on `windows-latest`).
 
 ## [0.2.2] - 2026-12-26
 
