@@ -204,6 +204,7 @@ class LabEnvBroker:
         display_name: str | None = None,
         cwd_policy: CwdPolicy | None = None,
         extra_dependencies: Iterable[str] = (),
+        optional_groups: Sequence[str] = (),
         sync_dependencies: bool = False,
         allow_drift: bool = False,
         extra_uv_args: Sequence[str] = (),
@@ -219,7 +220,20 @@ class LabEnvBroker:
         effective_cwd: CwdPolicy = cwd_policy or discovered.cwd_policy
         effective_name = display_name or discovered.display_name or effective_app_id
 
-        combined_deps = list(discovered.dependencies) + list(extra_dependencies)
+        opt_specs: list[str] = []
+        for raw_grp in optional_groups:
+            grp = raw_grp.strip()
+            if not grp:
+                continue
+            if grp not in discovered.optional_dependencies:
+                raise ValidationError(
+                    f"Unknown optional dependency group '{grp}' for target '{target_path}'."
+                )
+            opt_specs.extend(discovered.optional_dependencies[grp])
+
+        combined_deps = list(
+            dict.fromkeys([*discovered.dependencies, *opt_specs, *extra_dependencies])
+        )
         dep_source: ClaimSource = (
             discovered.dependency_source
             if discovered.dependencies
@@ -279,6 +293,68 @@ class LabEnvBroker:
             )
 
         return app_rec, created, plan
+
+    def get_app_optional_dependencies(self, app_id: str) -> dict[str, tuple[str, ...]]:
+        """Read declared optional_dependencies groups from a bound app's target path."""
+        app = self.registry.get_app(app_id)
+        if any(
+            (app.install_root / name).is_file()
+            for name in ("labenv.manifest.json", "pyproject.toml")
+        ):
+            target = app.install_root
+        elif app.entry_type == "script" and (app.install_root / app.entry_target).is_file():
+            target = app.install_root / app.entry_target
+        else:
+            target = app.install_root
+        if not target.exists():
+            return {}
+        try:
+            disc = discover_target(target)
+        except Exception:
+            return {}
+        return {k: tuple(v) for k, v in disc.optional_dependencies.items()}
+
+    def install_optional_dependencies(
+        self,
+        app_id: str,
+        groups: Sequence[str],
+        *,
+        allow_drift: bool = False,
+        extra_uv_args: Sequence[str] = (),
+        on_output: OutputCallback | None = None,
+        cancel_token: CancellationToken | None = None,
+    ) -> DependencyPlan:
+        """Merge selected optional_dependencies groups with existing app claims and install safely."""
+        app = self.registry.get_app(app_id)
+        cleaned_groups = list(dict.fromkeys(g.strip() for g in groups if g and g.strip()))
+        if not cleaned_groups:
+            raise ValidationError("At least one optional dependency group must be specified.")
+        opt_map = self.get_app_optional_dependencies(app_id)
+        selected_specs: list[str] = []
+        for grp in cleaned_groups:
+            if grp not in opt_map:
+                raise ValidationError(
+                    f"Unknown optional dependency group '{grp}' for app '{app_id}'."
+                )
+            selected_specs.extend(opt_map[grp])
+
+        existing = [
+            c
+            for c in self.registry.list_claims(env_id=app.env_id, owner_id=app.app_id)
+            if c.owner_type == "app"
+        ]
+        merged_specs = list(dict.fromkeys([*(c.specifier for c in existing), *selected_specs]))
+        dep_source: ClaimSource = existing[0].source if existing else "manual"
+        return self.resolver.apply_transfer(
+            app.env_id,
+            incoming_owner=("app", app.app_id),
+            incoming_specs=merged_specs,
+            incoming_source=dep_source,
+            allow_drift=allow_drift,
+            extra_uv_args=extra_uv_args,
+            on_output=on_output,
+            cancel_token=cancel_token,
+        )
 
     def relocate_app(self, app_id: str, new_target_path: Path | str) -> AppRecord:
         """Relocate an existing logical app_id after rename/move/refactor without losing bindings."""

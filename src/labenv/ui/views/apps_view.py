@@ -25,6 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+
 from labenv.core.advisor import (
     analyze_script,
     build_manifest_proposal,
@@ -36,6 +39,7 @@ from labenv.core.errors import (
     VersionDriftConfirmationRequired,
 )
 from labenv.core.models import AppRecord, AppRequirementStatus, ExtensionRecord
+from labenv.core.scanner import list_packages_direct
 from labenv.ui.i18n import I18nCatalog, LanguageManager, coerce_i18n
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
@@ -182,8 +186,38 @@ class AppsView(QWidget):
         self.detail_deps_table.setAlternatingRowColors(True)
         d_lay.addWidget(self.detail_deps_table, 1)
 
+        # Optional Dependencies section (auto-hidden when app declares none)
+        self.opt_panel = QWidget()
+        opt_lay = QVBoxLayout(self.opt_panel)
+        opt_lay.setContentsMargins(0, 0, 0, 0)
+        opt_lay.setSpacing(6)
+        opt_bar = QHBoxLayout()
+        self.opt_lbl = QLabel()
+        self.opt_lbl.setObjectName("MutedLabel")
+        opt_bar.addWidget(self.opt_lbl)
+        opt_bar.addStretch(1)
+        self.install_opt_btn = QPushButton()
+        self.install_opt_btn.setEnabled(False)
+        self.install_opt_btn.clicked.connect(self._install_selected_optional)
+        opt_bar.addWidget(self.install_opt_btn)
+        opt_lay.addLayout(opt_bar)
+
+        self.opt_table = QTableWidget(0, 3)
+        self.opt_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.opt_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.opt_table.setAlternatingRowColors(True)
+        self.opt_table.setMaximumHeight(130)
+        self.opt_table.itemChanged.connect(lambda _it: self._update_opt_install_btn())
+        opt_lay.addWidget(self.opt_table)
+        self.opt_panel.setVisible(False)
+        d_lay.addWidget(self.opt_panel)
+
         # Collapsible Extensions section
         self.ext_section = CollapsibleSection("", tokens, expanded=False)
+        self.ext_hint_lbl = QLabel()
+        self.ext_hint_lbl.setObjectName("MutedLabel")
+        self.ext_hint_lbl.setWordWrap(True)
+        self.ext_section.content_layout.addWidget(self.ext_hint_lbl)
         ext_bar = QHBoxLayout()
         ext_bar.addStretch(1)
         self.ext_btn = QPushButton()
@@ -244,6 +278,8 @@ class AppsView(QWidget):
         self.standardize_btn.setIconSize(sz)
         self.unbind_btn.setIcon(make_svg_icon("trash", tokens.danger))
         self.unbind_btn.setIconSize(sz)
+        self.install_opt_btn.setIcon(make_svg_icon("download", tokens.text_secondary))
+        self.install_opt_btn.setIconSize(sz)
         self.ext_btn.setIcon(make_svg_icon("puzzle", tokens.text_secondary))
         self.ext_btn.setIconSize(sz)
         self.empty_state.apply_theme(tokens)
@@ -281,7 +317,17 @@ class AppsView(QWidget):
                 self._t("envs.claims_col.status"),
             ]
         )
+        self.opt_lbl.setText(self._t("apps.optional_title"))
+        self.install_opt_btn.setText(self._t("apps.optional_install_btn"))
+        self.opt_table.setHorizontalHeaderLabels(
+            [
+                self._t("apps.opt_col.group"),
+                self._t("apps.opt_col.packages"),
+                self._t("apps.opt_col.status"),
+            ]
+        )
         self.ext_section.set_title(self._t("apps.extensions_title"))
+        self.ext_hint_lbl.setText(self._t("apps.ext_hint"))
         self.ext_btn.setText(self._t("apps.mount_ext_btn"))
         self.ext_table.setHorizontalHeaderLabels(
             [
@@ -375,6 +421,7 @@ class AppsView(QWidget):
                 self.detail_deps_table.setItem(row, 3, QTableWidgetItem("-"))
         else:
             self._render_dep_statuses()
+        self._render_optional_deps(app)
         self._render_extensions()
 
     def _render_dep_statuses(self) -> None:
@@ -384,6 +431,72 @@ class AppsView(QWidget):
             self.detail_deps_table.setItem(row, 1, QTableWidgetItem(st.specifier))
             self.detail_deps_table.setItem(row, 2, QTableWidgetItem(st.installed_version or "-"))
             self.detail_deps_table.setItem(row, 3, QTableWidgetItem(self._t(f"req_status.{st.status}")))
+
+    def _render_optional_deps(self, app: AppRecord) -> None:
+        opt_map = self.vm.broker.get_app_optional_dependencies(app.app_id)
+        if not opt_map:
+            self.opt_panel.setVisible(False)
+            self.opt_table.setRowCount(0)
+            self._update_opt_install_btn()
+            return
+        installed: set[str] = set()
+        try:
+            env_rec = self.vm.broker.registry.get_environment(app.env_id)
+            for pkg in list_packages_direct(env_rec.venv_path):
+                installed.add(canonicalize_name(str(pkg["name"])))
+        except Exception:
+            installed = set()
+
+        self.opt_table.blockSignals(True)
+        self.opt_table.setRowCount(len(opt_map))
+        for row, (group, specs) in enumerate(opt_map.items()):
+            grp_item = QTableWidgetItem(group)
+            grp_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            grp_item.setCheckState(Qt.CheckState.Unchecked)
+            grp_item.setData(Qt.ItemDataRole.UserRole, group)
+            self.opt_table.setItem(row, 0, grp_item)
+
+            pkgs_txt = ", ".join(specs)
+            pkgs_item = QTableWidgetItem(pkgs_txt)
+            pkgs_item.setToolTip("\n".join(specs))
+            self.opt_table.setItem(row, 1, pkgs_item)
+
+            req_names: list[str] = []
+            for spec in specs:
+                try:
+                    req_names.append(canonicalize_name(Requirement(spec).name))
+                except InvalidRequirement:
+                    req_names.append(canonicalize_name(spec))
+            is_inst = bool(req_names) and all(n in installed for n in req_names)
+            status_key = "apps.opt_status.installed" if is_inst else "apps.opt_status.not_installed"
+            self.opt_table.setItem(row, 2, QTableWidgetItem(self._t(status_key)))
+        self.opt_table.blockSignals(False)
+        self.opt_panel.setVisible(True)
+        self._update_opt_install_btn()
+
+    def _selected_optional_groups(self) -> list[str]:
+        groups: list[str] = []
+        for row in range(self.opt_table.rowCount()):
+            it = self.opt_table.item(row, 0)
+            if it is not None and it.checkState() == Qt.CheckState.Checked:
+                grp = it.data(Qt.ItemDataRole.UserRole)
+                if grp:
+                    groups.append(str(grp))
+        return groups
+
+    def _update_opt_install_btn(self) -> None:
+        self.install_opt_btn.setEnabled(bool(self._selected_optional_groups()))
+
+    def _install_selected_optional(self) -> None:
+        app = self._selected_app()
+        groups = self._selected_optional_groups()
+        if app is None or not groups:
+            return
+        self.vm.install_optional_dependencies(app.app_id, groups)
 
     def _render_extensions(self) -> None:
         app_id = self.selected_app_id()
@@ -477,4 +590,11 @@ class AppsView(QWidget):
     def _on_drift_needed(self, err: VersionDriftConfirmationRequired, retry_kwargs: dict) -> None:
         dlg = VersionDriftDialog(err.plan, self._tokens, i18n=self._i18n, parent=self)
         if dlg.exec() == VersionDriftDialog.DialogCode.Accepted:
-            self.vm.bind_target(allow_drift=True, **retry_kwargs)
+            if retry_kwargs.get("_action") == "install_optional_dependencies":
+                self.vm.install_optional_dependencies(
+                    retry_kwargs["app_id"],
+                    retry_kwargs["groups"],
+                    allow_drift=True,
+                )
+            else:
+                self.vm.bind_target(allow_drift=True, **retry_kwargs)

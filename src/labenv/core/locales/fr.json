@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "Recherche sans PATH les interpréteurs système, outils pipx et uv.",
   "scan.empty.title": "Analyser le disque pour trouver des environnements",
   "scan.goto_sys_btn": "Gérer dans Python système",
-  "updates.select_hint": "Sélectionnez une cible pour vérifier, forcer la vérification, restaurer ou nettoyer les sauvegardes."
+  "updates.select_hint": "Sélectionnez une cible pour vérifier, forcer la vérification, restaurer ou nettoyer les sauvegardes.",
+  "dialog.bind.optional_title": "Modules optionnels",
+  "dialog.bind.optional_hint": "Groupes de dépendances optionnelles déclarés par cette application. Décochés par défaut pour garder l'environnement minimal.",
+  "apps.optional_title": "Dépendances optionnelles",
+  "apps.optional_install_btn": "Installer les options sélectionnées",
+  "apps.opt_col.group": "Groupe",
+  "apps.opt_col.packages": "Paquets",
+  "apps.opt_col.status": "Statut",
+  "apps.opt_status.installed": "Installé",
+  "apps.opt_status.not_installed": "Non installé",
+  "apps.ext_hint": "Extensions externes montées depuis des dossiers contenant labenv.ext.json (distinct des optional_dependencies ci-dessus).",
+  "vm.task.install_optional": "Installation des dépendances optionnelles pour {app_id}",
+  "vm.status.opt_installed": "Dépendances optionnelles ({groups}) installées pour '{app_id}'."
 }

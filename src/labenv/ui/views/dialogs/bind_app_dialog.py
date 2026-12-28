@@ -104,6 +104,26 @@ class BindAppDialog(QDialog):
         sc_lay.addWidget(self.advisor_lbl)
         layout.addWidget(summary_card)
 
+        # Optional Modules card (shown only when target declares optional_dependencies)
+        self._opt_checks: dict[str, tuple[QCheckBox, tuple[str, ...]]] = {}
+        self.opt_card = QFrame()
+        self.opt_card.setObjectName("Card")
+        oc_lay = QVBoxLayout(self.opt_card)
+        oc_lay.setContentsMargins(14, 12, 14, 12)
+        oc_lay.setSpacing(6)
+        self.opt_title_lbl = QLabel(self._t("dialog.bind.optional_title"))
+        self.opt_title_lbl.setObjectName("SectionTitle")
+        oc_lay.addWidget(self.opt_title_lbl)
+        self.opt_hint_lbl = QLabel(self._t("dialog.bind.optional_hint"))
+        self.opt_hint_lbl.setObjectName("MutedLabel")
+        self.opt_hint_lbl.setWordWrap(True)
+        oc_lay.addWidget(self.opt_hint_lbl)
+        self.opt_checks_layout = QVBoxLayout()
+        self.opt_checks_layout.setSpacing(4)
+        oc_lay.addLayout(self.opt_checks_layout)
+        self.opt_card.setVisible(False)
+        layout.addWidget(self.opt_card)
+
         # Collapsible Advanced Options (default collapsed)
         self.advanced_section = CollapsibleSection(
             self._t("dialog.bind.advanced_title"), tokens, expanded=False
@@ -243,11 +263,30 @@ class BindAppDialog(QDialog):
         self.advisor_lbl.setVisible(True)
         self.standardize_btn.setEnabled(analysis.parse_error is None)
 
+    def _populate_optional_deps(self, opt_map: dict[str, tuple[str, ...]]) -> None:
+        while self.opt_checks_layout.count():
+            item = self.opt_checks_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        self._opt_checks.clear()
+        if not opt_map:
+            self.opt_card.setVisible(False)
+            return
+        for group, specs in opt_map.items():
+            cb = QCheckBox(f"{group} ({', '.join(specs)})")
+            cb.setChecked(False)
+            cb.setToolTip("\n".join(specs))
+            self.opt_checks_layout.addWidget(cb)
+            self._opt_checks[group] = (cb, tuple(specs))
+        self.opt_card.setVisible(True)
+
     def _on_path_changed(self, text: str) -> None:
         cleaned = text.strip()
         if not cleaned or not Path(cleaned).exists():
             self.summary_lbl.setText(self._t("dialog.bind.summary_empty"))
             self.tier_label.setText(self._t("dialog.bind.tier_missing"))
+            self._populate_optional_deps({})
             self._update_advisor_ui(None, None)
             self._validate_form()
             return
@@ -256,6 +295,7 @@ class BindAppDialog(QDialog):
         except Exception as exc:
             self.summary_lbl.setText(self._t("dialog.bind.discovery_note", error=exc))
             self.tier_label.setText(self._t("dialog.bind.tier_empty"))
+            self._populate_optional_deps({})
             self._update_advisor_ui(None, None)
             self._validate_form()
             return
@@ -291,6 +331,7 @@ class BindAppDialog(QDialog):
         self.summary_lbl.setText(
             self._t("dialog.bind.summary_detected", name=app_label, deps=dep_summary) + group_note
         )
+        self._populate_optional_deps(disc.optional_dependencies)
 
         entry_file = Path(cleaned) if disc.is_single_file else (disc.install_root / disc.entry_target if disc.entry_type == "script" else None)
         self._update_advisor_ui(entry_file, disc.install_root)
@@ -351,7 +392,18 @@ class BindAppDialog(QDialog):
         self.ok_btn.setEnabled(path_ok and env_ok and id_ok)
 
     def build_request(self) -> BindAppRequest:
-        extra_deps = tuple(ln.strip() for ln in self.deps_edit.toPlainText().splitlines() if ln.strip() and not ln.strip().startswith("#"))
+        opt_specs = [
+            spec
+            for cb, specs in self._opt_checks.values()
+            if cb.isChecked()
+            for spec in specs
+        ]
+        manual_deps = [
+            ln.strip()
+            for ln in self.deps_edit.toPlainText().splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+        extra_deps = tuple(dict.fromkeys([*opt_specs, *manual_deps]))
         app_id = validate_kebab_id(self.app_id_edit.text().strip(), field_name="app_id")
         mode: EnvMode = str(self.env_mode_combo.currentData())  # type: ignore[assignment]
         env_group: str | None = None

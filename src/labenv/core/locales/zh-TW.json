@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "不依賴 PATH 自動搜尋本機系統直譯器、pipx 與 uv 工具。",
   "scan.empty.title": "掃描磁碟中的 Python 環境",
   "scan.goto_sys_btn": "前往系統 Python 管理",
-  "updates.select_hint": "選取項目後可檢視更新、強制檢查、還原上一版或清理舊版備份。"
+  "updates.select_hint": "選取項目後可檢視更新、強制檢查、還原上一版或清理舊版備份。",
+  "dialog.bind.optional_title": "選用模組（Optional Features）",
+  "dialog.bind.optional_hint": "此程式宣告的選用套件群組；預設不勾選以維持核心環境精簡。",
+  "apps.optional_title": "選用套件",
+  "apps.optional_install_btn": "安裝所選選用套件",
+  "apps.opt_col.group": "群組",
+  "apps.opt_col.packages": "套件規格",
+  "apps.opt_col.status": "狀態",
+  "apps.opt_status.installed": "已安裝",
+  "apps.opt_status.not_installed": "未安裝",
+  "apps.ext_hint": "由含 labenv.ext.json 的外部外掛目錄掛載（與上方選用套件 optional_dependencies 不同）。",
+  "vm.task.install_optional": "正在為 {app_id} 安裝選用套件",
+  "vm.status.opt_installed": "已為「{app_id}」安裝選用套件（{groups}）。"
 }

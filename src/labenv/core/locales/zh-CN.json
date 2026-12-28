@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "不依赖 PATH 自动搜索本机系统解释器、pipx 与 uv 工具。",
   "scan.empty.title": "扫描磁盘中的 Python 环境",
   "scan.goto_sys_btn": "前往系统 Python 管理",
-  "updates.select_hint": "选择项目后可查看更新、强制检查、还原上一版或清理旧版备份。"
+  "updates.select_hint": "选择项目后可查看更新、强制检查、还原上一版或清理旧版备份。",
+  "dialog.bind.optional_title": "可选模块（Optional Features）",
+  "dialog.bind.optional_hint": "此应用声明的可选依赖组；默认不勾选以保持核心环境精简。",
+  "apps.optional_title": "可选依赖",
+  "apps.optional_install_btn": "安装所选可选依赖",
+  "apps.opt_col.group": "组",
+  "apps.opt_col.packages": "包规格",
+  "apps.opt_col.status": "状态",
+  "apps.opt_status.installed": "已安装",
+  "apps.opt_status.not_installed": "未安装",
+  "apps.ext_hint": "从包含 labenv.ext.json 的外部插件目录挂载（与上方可选依赖 optional_dependencies 不同）。",
+  "vm.task.install_optional": "正在为 {app_id} 安装可选依赖",
+  "vm.status.opt_installed": "已为“{app_id}”安装可选依赖（{groups}）。"
 }

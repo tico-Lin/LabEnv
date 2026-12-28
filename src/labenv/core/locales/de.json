@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "Sucht ohne PATH nach System-Interpretern, pipx- und uv-Tools.",
   "scan.empty.title": "Python-Umgebungen auf dem Datenträger suchen",
   "scan.goto_sys_btn": "In System-Python verwalten",
-  "updates.select_hint": "Eintrag wählen zum Prüfen, Erzwingen, Wiederherstellen oder Bereinigen alter Sicherungen."
+  "updates.select_hint": "Eintrag wählen zum Prüfen, Erzwingen, Wiederherstellen oder Bereinigen alter Sicherungen.",
+  "dialog.bind.optional_title": "Optionale Module",
+  "dialog.bind.optional_hint": "Von dieser App deklarierte optionale Abhängigkeitsgruppen. Standardmäßig deaktiviert, um die Umgebung schlank zu halten.",
+  "apps.optional_title": "Optionale Abhängigkeiten",
+  "apps.optional_install_btn": "Ausgewählte Extras installieren",
+  "apps.opt_col.group": "Gruppe",
+  "apps.opt_col.packages": "Pakete",
+  "apps.opt_col.status": "Status",
+  "apps.opt_status.installed": "Installiert",
+  "apps.opt_status.not_installed": "Nicht installiert",
+  "apps.ext_hint": "Externe Plugins aus Verzeichnissen mit labenv.ext.json (getrennt von den obigen optional_dependencies).",
+  "vm.task.install_optional": "Optionale Abhängigkeiten für {app_id} werden installiert",
+  "vm.status.opt_installed": "Optionale Abhängigkeiten ({groups}) für '{app_id}' installiert."
 }

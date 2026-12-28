@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "PATH 없이 시스템 인터프리터, pipx, uv 도구를 검색합니다.",
   "scan.empty.title": "디스크에서 Python 환경 스캔",
   "scan.goto_sys_btn": "시스템 Python에서 관리",
-  "updates.select_hint": "항목을 선택하여 업데이트 검토, 강제 확인, 이전 버전 복원 또는 백업 정리를 수행하세요."
+  "updates.select_hint": "항목을 선택하여 업데이트 검토, 강제 확인, 이전 버전 복원 또는 백업 정리를 수행하세요.",
+  "dialog.bind.optional_title": "선택 모듈",
+  "dialog.bind.optional_hint": "이 앱에서 선언한 선택 의존성 그룹입니다. 환경을 간결하게 유지하기 위해 기본값은 선택 해제 상태입니다.",
+  "apps.optional_title": "선택 의존성",
+  "apps.optional_install_btn": "선택한 모듈 설치",
+  "apps.opt_col.group": "그룹",
+  "apps.opt_col.packages": "패키지",
+  "apps.opt_col.status": "상태",
+  "apps.opt_status.installed": "설치됨",
+  "apps.opt_status.not_installed": "미설치",
+  "apps.ext_hint": "labenv.ext.json 이 포함된 외부 플러그인 디렉터리에서 마운트됩니다(위의 optional_dependencies 와 별개).",
+  "vm.task.install_optional": "{app_id} 선택 의존성 설치 중",
+  "vm.status.opt_installed": "'{app_id}'에 선택 의존성({groups})을 설치했습니다."
 }

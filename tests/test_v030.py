@@ -381,3 +381,93 @@ def test_validator_cli_zero_qt_in_clean_subprocess() -> None:
     )
     proc = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
     assert "ZERO_QT_VALIDATOR_OK" in proc.stdout
+
+
+def test_optional_dependencies_broker_and_cli_extra(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from labenv import cli as labenv_cli
+    from labenv.core.models import DependencyPlan, InstalledPackage
+
+    script = tmp_path / "microscope_studio.py"
+    script.write_text(
+        """# /// script
+# requires-python = ">=3.12"
+# dependencies = ["requests>=2.31"]
+#
+# [tool.labenv]
+# app_id = "microscope-studio"
+# display_name = "Microscope Studio"
+# [tool.labenv.optional_dependencies]
+# science_tiff = ["tifffile>=2023.7"]
+# cv = ["opencv-python>=4.8"]
+# ///
+print("ok")
+""",
+        encoding="utf-8",
+    )
+
+    broker = LabEnvBroker(data_root=tmp_path / "data")
+    venv_dir = _make_fake_venv(tmp_path / "venv-ms")
+    broker.registry.register_environment(
+        env_id="e-ms",
+        venv_path=venv_dir,
+        python_version="3.12.8",
+        is_managed=True,
+    )
+
+    broker.bind_target(script, env_id="e-ms", sync_dependencies=False)
+    opt_map = broker.get_app_optional_dependencies("microscope-studio")
+    assert opt_map == {
+        "science-tiff": ("tifffile>=2023.7",),
+        "cv": ("opencv-python>=4.8",),
+    }
+
+    # Unknown optional group must raise ValidationError
+    with pytest.raises(ValidationError):
+        broker.install_optional_dependencies("microscope-studio", ["nonexistent"])
+
+    # Mock uv operations so apply_transfer persists merged claims without network
+    monkeypatch.setattr(
+        broker.uv,
+        "dry_run_install",
+        lambda *, env_id, python_path, joint_claims, extra_args=(): DependencyPlan(
+            env_id=env_id, changes=(), joint_claims=tuple(joint_claims)
+        ),
+    )
+    monkeypatch.setattr(broker.uv, "install_requirements", lambda **_kw: None)
+    monkeypatch.setattr(broker.uv, "freeze_packages", lambda _py: ["requests==2.32.0", "tifffile==2024.8.0"])
+    monkeypatch.setattr(
+        broker.uv,
+        "list_packages",
+        lambda _py: [
+            InstalledPackage("requests", "requests", "2.32.0"),
+            InstalledPackage("tifffile", "tifffile", "2024.8.0"),
+        ],
+    )
+
+    broker.install_optional_dependencies("microscope-studio", ["science-tiff"])
+    claims = broker.registry.list_claims(env_id="e-ms", owner_id="microscope-studio")
+    specs = {c.specifier for c in claims}
+    assert "requests>=2.31" in specs
+    assert "tifffile>=2023.7" in specs
+
+    # CLI `labenv bind --extra cv` includes optional group in claims
+    data_dir2 = tmp_path / "data2"
+    b2 = LabEnvBroker(data_root=data_dir2)
+    b2.registry.register_environment(
+        env_id="e-cli",
+        venv_path=venv_dir,
+        python_version="3.12.8",
+        is_managed=True,
+    )
+    rc = labenv_cli.main(
+        ["--data-dir", str(data_dir2), "--json", "bind", str(script), "--env", "e-cli", "--extra", "cv"]
+    )
+    assert rc == 0
+    claims2 = {
+        c.specifier for c in b2.registry.list_claims(env_id="e-cli", owner_id="microscope-studio")
+    }
+    assert "requests>=2.31" in claims2
+    assert "opencv-python>=4.8" in claims2
+

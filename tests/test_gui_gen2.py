@@ -254,3 +254,99 @@ def test_gen2_empty_state_multiline_cjk_not_clipped(qtbot) -> None:
     QApplication.processEvents()
     assert widget.desc_lbl.height() >= widget.desc_lbl.sizeHint().height()
 
+
+def test_gen2_bind_app_dialog_optional_dependencies_checkboxes(qtbot, tmp_path: Path) -> None:
+    script = tmp_path / "microscope_studio.py"
+    script.write_text(
+        """# /// script
+# dependencies = ["requests>=2.31"]
+# [tool.labenv]
+# app_id = "microscope-studio"
+# display_name = "Microscope Studio"
+# [tool.labenv.optional_dependencies]
+# science_tiff = ["tifffile>=2023.7,<2027.0"]
+# cv = ["opencv-python>=4.8"]
+# ocr = ["pytesseract>=0.3"]
+# ///
+print("ok")
+""",
+        encoding="utf-8",
+    )
+    dlg = BindAppDialog([], LIGHT_TOKENS, initial_path=script)
+    qtbot.addWidget(dlg)
+    dlg.show()
+
+    assert dlg.opt_card.isVisible() is True
+    assert set(dlg._opt_checks.keys()) == {"science-tiff", "cv", "ocr"}
+    for cb, _specs in dlg._opt_checks.values():
+        assert cb.isChecked() is False
+
+    dlg._opt_checks["science-tiff"][0].setChecked(True)
+    dlg._opt_checks["ocr"][0].setChecked(True)
+    req = dlg.build_request()
+    assert "tifffile<2027.0,>=2023.7" in req.extra_dependencies
+    assert "pytesseract>=0.3" in req.extra_dependencies
+    assert "opencv-python>=4.8" not in req.extra_dependencies
+
+
+def test_gen2_apps_view_optional_dependencies_panel_and_i18n(qtbot, tmp_path: Path) -> None:
+    win, broker = _window(qtbot, tmp_path)
+    broker.create_environment("e1")
+
+    opt_script = tmp_path / "microscope_studio.py"
+    opt_script.write_text(
+        """# /// script
+# dependencies = ["requests>=2.31"]
+# [tool.labenv]
+# app_id = "microscope-studio"
+# display_name = "Microscope Studio"
+# [tool.labenv.optional_dependencies]
+# science_tiff = ["tifffile>=2023.7,<2027.0"]
+# cv = ["opencv-python>=4.8"]
+# ocr = ["pytesseract>=0.3"]
+# ///
+print("ok")
+""",
+        encoding="utf-8",
+    )
+    plain_script = tmp_path / "plain_app.py"
+    plain_script.write_text("print('plain')\n", encoding="utf-8")
+
+    broker.bind_target(opt_script, env_id="e1", sync_dependencies=False)
+    broker.bind_target(plain_script, env_id="e1", app_id="plain-app", sync_dependencies=False)
+    win.apps_vm.refresh()
+    win.switch_page(0)
+
+    # Select microscope-studio -> opt_panel visible with 3 rows
+    for row in range(win.apps_view.apps_table.rowCount()):
+        it = win.apps_view.apps_table.item(row, 0)
+        if it and it.data(256) == "microscope-studio":
+            win.apps_view.apps_table.selectRow(row)
+            break
+    assert win.apps_view.opt_panel.isVisibleTo(win.apps_view) is True
+    assert win.apps_view.opt_table.rowCount() == 3
+    assert win.apps_view.install_opt_btn.isEnabled() is False
+
+    # Checking a row enables Install Selected Extras button
+    from PySide6.QtCore import Qt
+
+    win.apps_view.opt_table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+    assert win.apps_view.install_opt_btn.isEnabled() is True
+
+    # Verify 7-language live retranslation
+    for code in SUPPORTED_LOCALES:
+        win.lang_combo.setCurrentIndex(win.lang_combo.findData(code))
+        c = load_locale_catalog(code)
+        assert win.apps_view.opt_lbl.text() == c["apps.optional_title"]
+        assert win.apps_view.install_opt_btn.text() == c["apps.optional_install_btn"]
+        assert win.apps_view.ext_hint_lbl.text() == c["apps.ext_hint"]
+
+    # Select plain-app -> opt_panel hidden
+    for row in range(win.apps_view.apps_table.rowCount()):
+        it = win.apps_view.apps_table.item(row, 0)
+        if it and it.data(256) == "plain-app":
+            win.apps_view.apps_table.selectRow(row)
+            break
+    assert win.apps_view.opt_panel.isVisibleTo(win.apps_view) is False
+
+

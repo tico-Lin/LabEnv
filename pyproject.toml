@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "labenv"
-version = "0.3.3"
+version = "0.3.4"
 description = "Lightweight, universal Python virtual environment and micro-app governor powered by uv."
 readme = "README.md"
 license = { file = "LICENSE" }

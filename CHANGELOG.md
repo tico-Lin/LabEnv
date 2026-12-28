@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet._
 
+## [0.3.4] - 2026-12-28
+
+### Added
+- **End-to-End `optional_dependencies` Support (Core / CLI / GUI, Zero Schema Changes)**:
+  - Added `LabEnvBroker.get_app_optional_dependencies()`, `LabEnvBroker.install_optional_dependencies()` (merges selected extras with existing app claims via `PackageResolver.apply_transfer()` without overwriting core claims), and `optional_groups` parameter on `bind_target()` (`src/labenv/core/broker.py`).
+  - Added repeatable `--extra <group>` option to `labenv bind` (`src/labenv/cli.py`).
+  - Added `Optional Modules` checkbox card in `BindAppDialog` (unchecked by default, merged into `BindAppRequest.extra_dependencies` on auto-setup).
+  - Added live `Optional Dependencies` table (with zero-subprocess installed status and `Install Selected Extras` button supporting conflict/drift dialogs) in `AppsView` and `AppsViewModel`, auto-hidden when an app declares no extras, plus clarification hint for `labenv.ext.json` plugins.
+  - Synced 12 new UI keys across all 7 locale JSON files (`en`, `zh-TW`, `zh-CN`, `ja`, `ko`, `de`, `fr`) with zero Emoji.
+
 ## [0.3.3] - 2026-12-28
 
 ### Fixed

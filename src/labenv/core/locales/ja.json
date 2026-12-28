@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "PATH に依存せず、システム Python・pipx・uv ツールを検索します。",
   "scan.empty.title": "ディスク上の Python 環境をスキャン",
   "scan.goto_sys_btn": "システム Python で管理",
-  "updates.select_hint": "項目を選ぶと更新確認、強制チェック、前のバージョン復元、バックアップ削除ができます。"
+  "updates.select_hint": "項目を選ぶと更新確認、強制チェック、前のバージョン復元、バックアップ削除ができます。",
+  "dialog.bind.optional_title": "オプションモジュール",
+  "dialog.bind.optional_hint": "このアプリが宣言するオプションの依存関係グループです。環境を最小限に保つため既定では未選択です。",
+  "apps.optional_title": "オプションの依存関係",
+  "apps.optional_install_btn": "選択したモジュールをインストール",
+  "apps.opt_col.group": "グループ",
+  "apps.opt_col.packages": "パッケージ",
+  "apps.opt_col.status": "状態",
+  "apps.opt_status.installed": "インストール済み",
+  "apps.opt_status.not_installed": "未インストール",
+  "apps.ext_hint": "labenv.ext.json を含む外部プラグインディレクトリからマウントされます（上記の optional_dependencies とは別です）。",
+  "vm.task.install_optional": "{app_id} のオプション依存関係をインストール中",
+  "vm.status.opt_installed": "'{app_id}' にオプション依存関係 ({groups}) をインストールしました。"
 }

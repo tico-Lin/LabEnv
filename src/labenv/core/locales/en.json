@@ -444,5 +444,17 @@
   "sys_panel.empty.desc": "Scan without relying on PATH to list system interpreters, pipx tools, and uv tools.",
   "scan.empty.title": "Scan your computer for Python environments",
   "scan.goto_sys_btn": "Manage in System Python",
-  "updates.select_hint": "Select a target to review, force check, restore previous version, or clean old backups."
+  "updates.select_hint": "Select a target to review, force check, restore previous version, or clean old backups.",
+  "dialog.bind.optional_title": "Optional Modules",
+  "dialog.bind.optional_hint": "Optional dependency groups declared by this app. Unchecked by default to keep the environment minimal.",
+  "apps.optional_title": "Optional Dependencies",
+  "apps.optional_install_btn": "Install Selected Extras",
+  "apps.opt_col.group": "Group",
+  "apps.opt_col.packages": "Packages",
+  "apps.opt_col.status": "Status",
+  "apps.opt_status.installed": "Installed",
+  "apps.opt_status.not_installed": "Not Installed",
+  "apps.ext_hint": "External plugins mounted from directories containing labenv.ext.json (separate from optional_dependencies above).",
+  "vm.task.install_optional": "Installing optional dependencies for {app_id}",
+  "vm.status.opt_installed": "Installed optional dependencies ({groups}) for '{app_id}'."
 }

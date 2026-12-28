@@ -150,6 +150,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Extra PEP 508 dependency to claim and transfer into the venv (repeatable).",
     )
     bind_p.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        dest="extras",
+        help="Optional dependency group declared by the target to include (repeatable).",
+    )
+    bind_p.add_argument(
         "--sync",
         action="store_true",
         help="Immediately resolve and transfer declared dependencies into the venv.",
@@ -450,6 +457,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 display_name=ns.name,
                 cwd_policy=ns.cwd,
                 extra_dependencies=ns.deps,
+                optional_groups=ns.extras,
                 sync_dependencies=ns.sync,
                 allow_drift=ns.allow_drift,
             )
