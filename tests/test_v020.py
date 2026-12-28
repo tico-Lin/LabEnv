@@ -19,9 +19,10 @@ from labenv import DEFAULT_MANAGER_GITHUB_REPO
 from labenv.core import doctor, launcher, scanner, self_update
 from labenv.core.broker import LabEnvBroker
 from labenv.core.config import Settings
-from labenv.core.errors import UvEngineError
+from labenv.core.errors import DependencyConflictError, UvEngineError
 from labenv.core.i18n import SUPPORTED_LOCALES
-from labenv.core.uv_engine import UvEngine
+from labenv.core.models import RequirementClaim
+from labenv.core.uv_engine import UvEngine, parse_uv_dry_run_text
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALLERS = ROOT / "installers"
@@ -654,3 +655,133 @@ def test_install_sh_offline_smoke(tmp_path: Path) -> None:
     # Uninstall, keeping data, then purge.
     keep = subprocess.run(["bash", str(inst / "uninstall.sh")], input="y\n", capture_output=True, text=True)
     assert keep.returncode == 0 and inst.exists() and not (inst / "slots").exists()
+
+
+# ---------------------------------------------------------------- uv dry-run compat
+def test_parse_uv_dry_run_text_all_change_types() -> None:
+    sample = (
+        "\x1b[2mResolved 5 packages in 42ms\x1b[0m\n"
+        "Would uninstall 2 packages\n"
+        "Would install 3 packages\n"
+        " + pillow==10.4.0\n"
+        " + local-pkg==0.2.0 (from file:///tmp/local_pkg)\n"
+        " - obsolete-lib==1.0.0\n"
+        " - requests==2.31.0\n"
+        " + requests==2.32.3\n"
+        " - numpy==2.1.0\n"
+        " + numpy==1.26.4\n"
+        " ~ httpx==0.27.0 -> 0.28.1\n"
+    )
+    changes = {c.normalized_name: c for c in parse_uv_dry_run_text(sample)}
+    assert changes["pillow"].action == "added"
+    assert changes["pillow"].new_version == "10.4.0"
+    assert changes["local-pkg"].action == "added"
+    assert changes["local-pkg"].new_version == "0.2.0"
+    assert changes["obsolete-lib"].action == "removed"
+    assert changes["obsolete-lib"].old_version == "1.0.0"
+    assert changes["requests"].action == "upgraded"
+    assert (changes["requests"].old_version, changes["requests"].new_version) == ("2.31.0", "2.32.3")
+    assert changes["numpy"].action == "downgraded"
+    assert (changes["numpy"].old_version, changes["numpy"].new_version) == ("2.1.0", "1.26.4")
+    assert changes["httpx"].action == "upgraded"
+    assert (changes["httpx"].old_version, changes["httpx"].new_version) == ("0.27.0", "0.28.1")
+
+    assert parse_uv_dry_run_text("Audited 5 packages in 2ms\n") == ()
+
+
+def test_dry_run_install_falls_back_from_output_format_and_caches_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    engine = UvEngine(uv_binary=fake_uv)
+    calls: list[list[str]] = []
+
+    def _fake_run_uv(args: list[str], *, check: bool = True):
+        calls.append(list(args))
+        if "--output-format" in args:
+            return subprocess.CompletedProcess(
+                args=args,
+                returncode=2,
+                stdout="",
+                stderr=(
+                    "error: unexpected argument '--output-format' found\n"
+                    "Usage: uv.exe pip install --python <PYTHON> --dry-run <PACKAGE>\n"
+                ),
+            )
+        return subprocess.CompletedProcess(
+            args=args,
+            returncode=0,
+            stdout="",
+            stderr="Would install 1 package\n + pillow==10.4.0\n",
+        )
+
+    monkeypatch.setattr(engine, "_run_uv", _fake_run_uv)
+    claims = [
+        RequirementClaim(
+            env_id="e1",
+            owner_type="app",
+            owner_id="paint-v4",
+            normalized_name="pillow",
+            specifier="pillow>=10.0",
+            source="pep723",
+        )
+    ]
+
+    plan1 = engine.dry_run_install(
+        env_id="e1", python_path=tmp_path / "python", joint_claims=claims
+    )
+    assert engine._supports_dry_run_json is False
+    assert len(calls) == 2
+    assert "--output-format" in calls[0]
+    assert "--output-format" not in calls[1]
+    assert len(plan1.changes) == 1
+    assert plan1.changes[0].normalized_name == "pillow"
+    assert plan1.changes[0].action == "added"
+    assert plan1.changes[0].new_version == "10.4.0"
+
+    # Second call skips --output-format directly (no wasted failing attempt)
+    plan2 = engine.dry_run_install(
+        env_id="e1", python_path=tmp_path / "python", joint_claims=claims
+    )
+    assert len(calls) == 3
+    assert "--output-format" not in calls[2]
+    assert plan2.changes[0].normalized_name == "pillow"
+
+
+def test_dry_run_install_cli_usage_error_raises_uv_engine_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text("", encoding="utf-8")
+    engine = UvEngine(uv_binary=fake_uv)
+
+    def _fake_run_uv(args: list[str], *, check: bool = True):
+        return subprocess.CompletedProcess(
+            args=args,
+            returncode=2,
+            stdout="",
+            stderr="error: unexpected argument '--bogus-flag' found\n",
+        )
+
+    monkeypatch.setattr(engine, "_run_uv", _fake_run_uv)
+    claims = [
+        RequirementClaim(
+            env_id="e1",
+            owner_type="app",
+            owner_id="paint-v4",
+            normalized_name="pillow",
+            specifier="pillow>=10.0",
+            source="pep723",
+        )
+    ]
+    with pytest.raises(UvEngineError) as exc_info:
+        engine.dry_run_install(
+            env_id="e1",
+            python_path=tmp_path / "python",
+            joint_claims=claims,
+            extra_args=["--bogus-flag"],
+        )
+    assert not isinstance(exc_info.value, DependencyConflictError)
+    assert "--bogus-flag" in str(exc_info.value)
+

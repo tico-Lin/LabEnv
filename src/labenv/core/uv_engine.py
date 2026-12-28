@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,24 +35,20 @@ from labenv.core.process_runner import (
     run_streaming_process,
 )
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_DRY_RUN_SINGLE_RE = re.compile(r"^([+-])\s+([A-Za-z0-9._-]+)==(\S+)(?:\s+\(.*\))?$")
+_DRY_RUN_TILDE_RE = re.compile(r"^~\s+([A-Za-z0-9._-]+)==(\S+)\s*->\s*(\S+)(?:\s+\(.*\))?$")
 
-def parse_uv_dry_run_changes(json_stdout: str) -> tuple[PackageChange, ...]:
-    """Parse `uv pip install --dry-run --output-format json` into structured PackageChange items."""
-    data = json.loads(json_stdout)
-    raw_changes = data.get("changes", [])
-    installed_map: dict[str, tuple[str, str]] = {}
-    uninstalled_map: dict[str, tuple[str, str]] = {}
 
-    for entry in raw_changes:
-        name = str(entry["name"])
-        norm = canonicalize_name(name)
-        ver = str(entry["version"])
-        action = str(entry["action"]).lower()
-        if action == "installed":
-            installed_map[norm] = (name, ver)
-        elif action == "uninstalled":
-            uninstalled_map[norm] = (name, ver)
+def _is_cli_usage_error(output: str) -> bool:
+    low = output.lower()
+    return "unexpected argument" in low or "unrecognized subcommand" in low
 
+
+def _pair_uv_changes(
+    installed_map: dict[str, tuple[str, str]],
+    uninstalled_map: dict[str, tuple[str, str]],
+) -> tuple[PackageChange, ...]:
     changes: list[PackageChange] = []
     all_keys = sorted(set(installed_map.keys()) | set(uninstalled_map.keys()))
     for norm in all_keys:
@@ -101,6 +98,54 @@ def parse_uv_dry_run_changes(json_stdout: str) -> tuple[PackageChange, ...]:
     return tuple(changes)
 
 
+def parse_uv_dry_run_changes(json_stdout: str) -> tuple[PackageChange, ...]:
+    """Parse `uv pip install --dry-run --output-format json` into structured PackageChange items."""
+    data = json.loads(json_stdout)
+    raw_changes = data.get("changes", [])
+    installed_map: dict[str, tuple[str, str]] = {}
+    uninstalled_map: dict[str, tuple[str, str]] = {}
+
+    for entry in raw_changes:
+        name = str(entry["name"])
+        norm = canonicalize_name(name)
+        ver = str(entry["version"])
+        action = str(entry["action"]).lower()
+        if action == "installed":
+            installed_map[norm] = (name, ver)
+        elif action == "uninstalled":
+            uninstalled_map[norm] = (name, ver)
+
+    return _pair_uv_changes(installed_map, uninstalled_map)
+
+
+def parse_uv_dry_run_text(text: str) -> tuple[PackageChange, ...]:
+    """Parse plain-text `uv pip install --dry-run` output into structured PackageChange items."""
+    installed_map: dict[str, tuple[str, str]] = {}
+    uninstalled_map: dict[str, tuple[str, str]] = {}
+
+    for raw_line in text.splitlines():
+        line = _ANSI_RE.sub("", raw_line).strip()
+        if not line:
+            continue
+        m_tilde = _DRY_RUN_TILDE_RE.match(line)
+        if m_tilde:
+            name, old_ver, new_ver = m_tilde.group(1), m_tilde.group(2), m_tilde.group(3)
+            norm = canonicalize_name(name)
+            uninstalled_map[norm] = (name, old_ver)
+            installed_map[norm] = (name, new_ver)
+            continue
+        m_single = _DRY_RUN_SINGLE_RE.match(line)
+        if m_single:
+            sign, name, ver = m_single.group(1), m_single.group(2), m_single.group(3)
+            norm = canonicalize_name(name)
+            if sign == "+":
+                installed_map[norm] = (name, ver)
+            else:
+                uninstalled_map[norm] = (name, ver)
+
+    return _pair_uv_changes(installed_map, uninstalled_map)
+
+
 class UvEngine:
     """Controls `uv` for Python discovery, isolated venv creation, and PubGrub package solving."""
 
@@ -117,6 +162,7 @@ class UvEngine:
         )
         self.default_index_url = default_index_url
         self.offline = False
+        self._supports_dry_run_json = True
 
     @staticmethod
     def _resolve_uv_binary(
@@ -345,9 +391,11 @@ class UvEngine:
         joint_claims: Sequence[RequirementClaim],
         extra_args: Sequence[str] = (),
     ) -> DependencyPlan:
-        """Solve the complete joint claim set via `uv pip install --dry-run --output-format json`.
+        """Solve the complete joint claim set via `uv pip install --dry-run`.
 
-        Never mutates site-packages. Raises DependencyConflictError if PubGrub rejects.
+        Prefers `--output-format json` and transparently falls back to plain-text parsing on
+        older `uv` releases that do not support the flag. Never mutates site-packages.
+        Raises DependencyConflictError if PubGrub rejects, or UvEngineError on CLI usage errors.
         """
         if not joint_claims:
             return DependencyPlan(env_id=env_id, changes=(), joint_claims=())
@@ -359,8 +407,20 @@ class UvEngine:
             tmp.write(req_lines)
             req_file = Path(tmp.name)
 
+        used_json = self._supports_dry_run_json
         try:
-            args = [
+            base_args = [
+                "pip",
+                "install",
+                "--python",
+                str(python_path),
+                "--dry-run",
+                *self._index_args(),
+                *extra_args,
+                "-r",
+                str(req_file),
+            ]
+            json_args = [
                 "pip",
                 "install",
                 "--python",
@@ -373,7 +433,16 @@ class UvEngine:
                 "-r",
                 str(req_file),
             ]
-            res = self._run_uv(args, check=False)
+            if used_json:
+                res = self._run_uv(json_args, check=False)
+                if res.returncode != 0:
+                    combined = (res.stderr + "\n" + res.stdout).strip()
+                    if "--output-format" in combined and "unexpected argument" in combined.lower():
+                        self._supports_dry_run_json = False
+                        used_json = False
+                        res = self._run_uv(base_args, check=False)
+            else:
+                res = self._run_uv(base_args, check=False)
         finally:
             try:
                 os.unlink(req_file)
@@ -381,6 +450,13 @@ class UvEngine:
                 pass
 
         if res.returncode != 0:
+            combined = (res.stderr or res.stdout).strip()
+            if _is_cli_usage_error(combined):
+                raise UvEngineError(
+                    f"uv CLI invocation error during dry-run for environment '{env_id}': {combined}",
+                    returncode=res.returncode,
+                    stderr=res.stderr,
+                )
             raise DependencyConflictError(
                 env_id=env_id,
                 message=(
@@ -388,15 +464,20 @@ class UvEngine:
                     "Installation was blocked to prevent breaking existing apps or extensions."
                 ),
                 joint_claims=list(joint_claims),
-                solver_output=(res.stderr or res.stdout).strip(),
+                solver_output=combined,
             )
 
-        changes = parse_uv_dry_run_changes(res.stdout)
+        if used_json:
+            changes = parse_uv_dry_run_changes(res.stdout)
+            dry_run_raw = res.stdout
+        else:
+            dry_run_raw = (res.stderr + "\n" + res.stdout).strip()
+            changes = parse_uv_dry_run_text(dry_run_raw)
         return DependencyPlan(
             env_id=env_id,
             changes=changes,
             joint_claims=tuple(joint_claims),
-            dry_run_raw=res.stdout,
+            dry_run_raw=dry_run_raw,
         )
 
     def install_requirements(

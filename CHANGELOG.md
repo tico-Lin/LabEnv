@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _Nothing yet._
 
+## [0.3.3] - 2026-12-28
+
+### Fixed
+- **Cross-Version `uv pip install --dry-run` Compatibility & Error Classification** (`labenv.core.uv_engine`):
+  - Added ANSI-safe `parse_uv_dry_run_text()` sharing `_pair_uv_changes()` with the JSON parser to parse `+`, `-`, and `~ old -> new` lines (including trailing `(from ...)` annotations).
+  - Updated `UvEngine.dry_run_install()` to automatically fall back to plain-text `--dry-run` and cache `_supports_dry_run_json = False` when `uv` reports `unexpected argument '--output-format'`.
+  - Distinguished `uv` CLI invocation errors (`unexpected argument`, `unrecognized subcommand`) by raising `UvEngineError` instead of misreporting them as `DependencyConflictError`.
+
 ## [0.3.2] - 2026-12-28
 
 ### Fixed
