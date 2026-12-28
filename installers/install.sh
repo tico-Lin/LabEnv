@@ -200,8 +200,8 @@ cat > "$INSTALL_DIR/manager_active_slot.json.tmp" <<EOF
 EOF
 mv -f "$INSTALL_DIR/manager_active_slot.json.tmp" "$INSTALL_DIR/manager_active_slot.json"
 
-if [ -n "$LANG_CODE" ] || [ -n "$UV_SEED" ]; then
-  "$SLOT/bin/python" - "$LANG_CODE" "$UV_SEED" "$INSTALL_DIR/settings.json" <<'PY' >/dev/null 2>&1 || true
+if [ -n "$LANG_CODE" ] || [ -n "$UV_SEED" ] || [ -n "${LABENV_INSTALL_REPO:-}" ]; then
+  "$SLOT/bin/python" - "$LANG_CODE" "$UV_SEED" "$INSTALL_DIR/settings.json" "${LABENV_INSTALL_REPO:-}" <<'PY' >/dev/null 2>&1 || true
 import json, pathlib, sys
 from labenv.core.config import Settings
 from labenv.core.i18n import SUPPORTED_LOCALES
@@ -209,6 +209,7 @@ from labenv.core.i18n import SUPPORTED_LOCALES
 lang = sys.argv[1].strip()
 uv_path = sys.argv[2].strip()
 p = pathlib.Path(sys.argv[3])
+repo = sys.argv[4].strip() if len(sys.argv) > 4 else ""
 raw = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 if not isinstance(raw, dict):
     raw = {}
@@ -224,6 +225,9 @@ if uv_path and pathlib.Path(uv_path).is_file():
     if not cur_uv:
         s.uv_binary_path = str(pathlib.Path(uv_path).resolve())
         changed = True
+if repo and raw.get("manager_github_repo") != repo:
+    s.manager_github_repo = repo
+    changed = True
 if changed:
     s.save(p)
 PY

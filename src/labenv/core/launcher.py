@@ -89,13 +89,69 @@ def resolve_slot(root: Path, kind: str = "cli") -> Path | None:
     return None
 
 
-def build_command(slot: Path, kind: str, argv: list[str]) -> tuple[list[str], dict]:
+def _slot_python_candidates(slot: Path, kind: str) -> list[Path]:
+    if _WIN:
+        if kind == "gui":
+            return [slot / "Scripts" / "pythonw.exe", slot / "Scripts" / "python.exe"]
+        return [slot / "Scripts" / "python.exe"]
+    return [slot / "bin" / "python", slot / "bin" / "python3"]
+
+
+def _infer_root_from_slot(slot: Path) -> Path | None:
+    if slot.parent.name == "releases" and slot.parent.parent.name == "manager":
+        return slot.parent.parent.parent
+    if slot.parent.name == "slots":
+        return slot.parent.parent
+    return None
+
+
+def _resolve_source_slot_interpreter(slot: Path, kind: str, root: Path | None) -> str:
+    for cand in _slot_python_candidates(slot, kind):
+        if cand.is_file():
+            return str(cand)
+    eff_root = root if root is not None else _infer_root_from_slot(slot)
+    if eff_root is not None:
+        slot_resolved = slot.resolve()
+        seen: set[Path] = {slot_resolved}
+        fallback_slots: list[Path] = []
+
+        def _add(cand_slot: Path | None) -> None:
+            if cand_slot is None or not cand_slot.is_dir():
+                return
+            r = cand_slot.resolve()
+            if r not in seen:
+                seen.add(r)
+                fallback_slots.append(cand_slot)
+
+        _add(eff_root / "slots" / "slot_a")
+        prev_name = str(read_pointer(eff_root).get("previous_slot") or "")
+        _add(_find_slot(eff_root, prev_name))
+        slots_dir = eff_root / "slots"
+        if slots_dir.is_dir():
+            others = [p for p in slots_dir.iterdir() if p.is_dir()]
+            others.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            for other in others:
+                _add(other)
+
+        for fb in fallback_slots:
+            for cand in _slot_python_candidates(fb, kind):
+                if cand.is_file():
+                    return str(cand)
+    return sys.executable
+
+
+def build_command(
+    slot: Path,
+    kind: str,
+    argv: list[str],
+    *,
+    root: Path | None = None,
+) -> tuple[list[str], dict]:
     """Return (command, extra_env) for a resolved slot."""
     for cand in _entry_candidates(slot, kind):
         if cand.is_file():
             return [str(cand), *argv], {}
-    py = slot / ("Scripts/python.exe" if _WIN else "bin/python")
-    interp = str(py) if py.is_file() else sys.executable
+    interp = _resolve_source_slot_interpreter(slot, kind, root)
     module = "labenv.ui.app" if kind == "gui" else "labenv.cli"
     code = f"import sys; from {module} import main; sys.exit(main())"
     if kind == "cli":
@@ -229,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 sys.stderr.write(f"LabEnv: {msg}\n")
             return 66
-        cmd, extra = build_command(slot, kind, rest)
+        cmd, extra = build_command(slot, kind, rest, root=root)
         env = dict(os.environ)
         env.update(extra)
         env["LABENV_DATA_DIR"] = str(root)

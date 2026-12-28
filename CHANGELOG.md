@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+- **Default Manager GitHub Repository & Legacy `settings.json` Fallback** (`labenv`, `labenv.core.config`, `installers/install.cmd`, `installers/install.sh`):
+  - Added `DEFAULT_MANAGER_GITHUB_REPO = "tico-Lin/LabEnv"` and set it as the default for `Settings.manager_github_repo`.
+  - Updated `Settings.load()` to automatically fall back to `DEFAULT_MANAGER_GITHUB_REPO` when legacy `settings.json` has `null` or empty string while preserving custom fork overrides.
+  - Updated `install.cmd` and `install.sh` to seed `manager_github_repo` when installing via a custom `LABENV_INSTALL_REPO`.
+- **Pure-Source Self-Update Slot Interpreter Fallback** (`labenv.core.launcher`):
+  - Updated `build_command()` to resolve the slot's own venv interpreter first and otherwise fall back to `<root>/slots/slot_a` (then `previous_slot`, then newest `slots/*`) instead of bare `sys.executable`, preferring `Scripts/pythonw.exe` for Windows GUI mode (`Scripts/python.exe` for CLI, `bin/python` on POSIX) with `PYTHONPATH=<slot>/src`.
 
 ## [0.3.1] - 2026-12-28
 

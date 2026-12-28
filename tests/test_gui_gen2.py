@@ -39,6 +39,10 @@ def test_gen2_four_page_navigation_no_pro_mode_and_updates_badge(qtbot, tmp_path
         win.switch_page(idx)
         assert win.stack.currentIndex() == idx
 
+    rows = win.updates_vm.refresh_targets()
+    mgr_row = next(r for r in rows if r.target_type == "manager" and r.target_id == "labenv-manager")
+    assert mgr_row.github_repo == "tico-Lin/LabEnv"
+
     # Simulate an available update -> nav_updates shows count badge (1)
     chk = UpdateCheckResult(
         target_type="manager",

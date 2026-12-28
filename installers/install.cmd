@@ -197,12 +197,14 @@ if errorlevel 1 (echo ERROR: could not write manager_active_slot.json.& exit /b 
 
 if defined LE_LANG goto :do_seed_settings
 if defined UV_SEED goto :do_seed_settings
+if defined LABENV_INSTALL_REPO goto :do_seed_settings
 goto :skip_seed_settings
 :do_seed_settings
 set "LE_SEED_LANG=!LE_LANG!"
 set "LE_SEED_UV=!UV_SEED!"
+set "LE_SEED_REPO=!LABENV_INSTALL_REPO!"
 set "LE_SEED_PATH=!INSTALL_DIR!\settings.json"
-"!PY!" -c "import json, os, pathlib; from labenv.core.config import Settings; from labenv.core.i18n import SUPPORTED_LOCALES; lang = os.environ.get('LE_SEED_LANG', '').strip(); uv_p = os.environ.get('LE_SEED_UV', '').strip(); p = pathlib.Path(os.environ['LE_SEED_PATH']); raw = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}; raw = raw if isinstance(raw, dict) else {}; s = Settings.load(p); ok_lang = bool(lang not in ('', 'system') and lang in SUPPORTED_LOCALES and (not raw.get('language') or raw.get('language') == 'system')); ok_uv = bool(uv_p and pathlib.Path(uv_p).is_file() and not raw.get('uv_binary_path')); ok_lang and setattr(s, 'language', lang); ok_uv and setattr(s, 'uv_binary_path', str(pathlib.Path(uv_p).resolve())); (ok_lang or ok_uv) and s.save(p)"
+"!PY!" -c "import json, os, pathlib; from labenv.core.config import Settings; from labenv.core.i18n import SUPPORTED_LOCALES; lang = os.environ.get('LE_SEED_LANG', '').strip(); uv_p = os.environ.get('LE_SEED_UV', '').strip(); repo = os.environ.get('LE_SEED_REPO', '').strip(); p = pathlib.Path(os.environ['LE_SEED_PATH']); raw = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}; raw = raw if isinstance(raw, dict) else {}; s = Settings.load(p); ok_lang = bool(lang not in ('', 'system') and lang in SUPPORTED_LOCALES and (not raw.get('language') or raw.get('language') == 'system')); ok_uv = bool(uv_p and pathlib.Path(uv_p).is_file() and not raw.get('uv_binary_path')); ok_repo = bool(repo and raw.get('manager_github_repo') not in (repo,)); ok_lang and setattr(s, 'language', lang); ok_uv and setattr(s, 'uv_binary_path', str(pathlib.Path(uv_p).resolve())); ok_repo and setattr(s, 'manager_github_repo', repo); (ok_lang or ok_uv or ok_repo) and s.save(p)"
 if errorlevel 1 (echo ERROR: could not seed settings.json.& exit /b 1)
 :skip_seed_settings
 

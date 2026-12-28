@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
+from labenv import DEFAULT_MANAGER_GITHUB_REPO
 from labenv.core.errors import ValidationError
 from labenv.core.i18n import VALID_LANGUAGE_MODES
 
@@ -72,7 +73,7 @@ class Settings:
     default_python_version: str = "3.12"
     uv_binary_path: str | None = None
     pypi_index_url: str | None = None
-    manager_github_repo: str | None = None
+    manager_github_repo: str | None = DEFAULT_MANAGER_GITHUB_REPO
     update_check_cooldown_minutes: int = 10
     require_sha256_for_updates: bool = True
     retain_rollback_versions: int = 2
@@ -105,6 +106,9 @@ class Settings:
             raise ValidationError("settings.json root must be a JSON object.")
         known_fields = set(cls.__dataclass_fields__.keys())
         filtered = {k: v for k, v in raw.items() if k in known_fields}
+        repo = filtered.get("manager_github_repo")
+        if repo is None or (isinstance(repo, str) and not repo.strip()):
+            filtered["manager_github_repo"] = DEFAULT_MANAGER_GITHUB_REPO
         instance = cls(**filtered)
         instance.validate()
         return instance

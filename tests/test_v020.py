@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from labenv import DEFAULT_MANAGER_GITHUB_REPO
 from labenv.core import doctor, launcher, scanner, self_update
 from labenv.core.broker import LabEnvBroker
 from labenv.core.config import Settings
@@ -120,6 +121,81 @@ def test_launcher_source_slot_uses_pythonpath(tmp_path: Path) -> None:
     cmd, extra = launcher.build_command(slot, "cli", ["--version"])
     assert extra["PYTHONPATH"] == str(slot / "src")
     assert cmd[-1] == "--version"
+
+
+def test_launcher_source_slot_uses_slot_a_venv_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = tmp_path / "manager" / "releases" / "0.3.2"
+    (slot / "src" / "labenv").mkdir(parents=True)
+    (slot / "src" / "labenv" / "__init__.py").write_text("", encoding="utf-8")
+
+    slot_a = tmp_path / "slots" / "slot_a"
+    (slot_a / "Scripts").mkdir(parents=True)
+    win_py = slot_a / "Scripts" / "python.exe"
+    win_pyw = slot_a / "Scripts" / "pythonw.exe"
+    win_py.write_text("", encoding="utf-8")
+    win_pyw.write_text("", encoding="utf-8")
+    (slot_a / "bin").mkdir(parents=True)
+    posix_py = slot_a / "bin" / "python"
+    posix_py.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(launcher, "_WIN", True)
+    gui_cmd, gui_env = launcher.build_command(slot, "gui", [], root=tmp_path)
+    assert gui_cmd[0] == str(win_pyw)
+    assert gui_env["PYTHONPATH"] == str(slot / "src")
+    cli_cmd, cli_env = launcher.build_command(slot, "cli", ["--version"], root=tmp_path)
+    assert cli_cmd[0] == str(win_py)
+    assert cli_env["PYTHONPATH"] == str(slot / "src")
+    assert cli_cmd[-1] == "--version"
+
+    monkeypatch.setattr(launcher, "_WIN", False)
+    pgui_cmd, pgui_env = launcher.build_command(slot, "gui", [], root=tmp_path)
+    assert pgui_cmd[0] == str(posix_py)
+    assert pgui_env["PYTHONPATH"] == str(slot / "src")
+    pcli_cmd, pcli_env = launcher.build_command(slot, "cli", [], root=tmp_path)
+    assert pcli_cmd[0] == str(posix_py)
+    assert pcli_env["PYTHONPATH"] == str(slot / "src")
+
+    # Root omitted -> still inferred from <root>/manager/releases/<ver>
+    inf_cmd, _ = launcher.build_command(slot, "cli", [])
+    assert inf_cmd[0] == str(posix_py)
+
+    # No slot_a interpreter -> falls back to previous_slot from pointer
+    posix_py.unlink()
+    prev = tmp_path / "slots" / "slot_b"
+    (prev / "bin").mkdir(parents=True)
+    prev_py = prev / "bin" / "python"
+    prev_py.write_text("", encoding="utf-8")
+    _pointer(tmp_path, active_slot="0.3.2", previous_slot="slot_b")
+    fb_cmd, fb_env = launcher.build_command(slot, "cli", [], root=tmp_path)
+    assert fb_cmd[0] == str(prev_py)
+    assert fb_env["PYTHONPATH"] == str(slot / "src")
+
+
+def test_default_manager_github_repo_and_legacy_null_fallback(tmp_path: Path) -> None:
+    assert DEFAULT_MANAGER_GITHUB_REPO == "tico-Lin/LabEnv"
+    assert Settings().manager_github_repo == DEFAULT_MANAGER_GITHUB_REPO
+
+    cfg = tmp_path / "settings.json"
+    for legacy_val in (None, "", "   "):
+        cfg.write_text(json.dumps({"schema_version": 1, "manager_github_repo": legacy_val}), encoding="utf-8")
+        assert Settings.load(cfg).manager_github_repo == DEFAULT_MANAGER_GITHUB_REPO
+
+    cfg.write_text(json.dumps({"schema_version": 1, "manager_github_repo": "custom-org/LabEnv"}), encoding="utf-8")
+    assert Settings.load(cfg).manager_github_repo == "custom-org/LabEnv"
+
+    data_root = tmp_path / "data"
+    data_root.mkdir()
+    (data_root / "settings.json").write_text(
+        json.dumps({"schema_version": 1, "manager_github_repo": None, "offline_mode": True}),
+        encoding="utf-8",
+    )
+    broker = LabEnvBroker(data_root=data_root)
+    assert broker.settings.manager_github_repo == DEFAULT_MANAGER_GITHUB_REPO
+    res = broker.updater.check_update("manager", "labenv-manager")
+    assert res.status != "no_repo"
+    assert res.github_repo == DEFAULT_MANAGER_GITHUB_REPO
 
 
 # ---------------------------------------------------------------- self-update spawn
