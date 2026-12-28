@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+- **Gen 2 UI Card Transparency & Empty State Text Clipping** (`labenv.ui.theme.stylesheet`, `EmptyStateWidget`, `MainWindow`, `SettingsView`):
+  - Removed the global opaque `background-color` from `QWidget`, scoped canvas backgrounds to explicit container widgets (`CentralRoot`, `ScrollContent`, etc.), and set transparent backgrounds for `QLabel`, `QCheckBox`, `QRadioButton`, and exact-class `.QWidget` wrappers inside cards, sections, and bars so light/dark themes no longer render mismatched rectangles inside cards.
+  - Removed `AlignHCenter` layout alignment and fixed `maxWidth` on `EmptyStateWidget.desc_lbl` (using `Expanding`/`Minimum` size policy and comfortable margins) so multi-line CJK and European guidance text wraps cleanly without vertical clipping.
 
 ## [0.3.0] - 2026-12-28
 

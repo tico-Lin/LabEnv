@@ -67,6 +67,7 @@ class SettingsView(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         inner = QWidget()
+        inner.setObjectName("ScrollContent")
         body = QVBoxLayout(inner)
         body.setContentsMargins(0, 0, 4, 0)
         body.setSpacing(12)

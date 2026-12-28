@@ -75,6 +75,7 @@ class MainWindow(QMainWindow):
         self.updates_vm = UpdatesViewModel(broker, self.task_runner, i18n=self.language_manager, parent=self)
 
         central = QWidget()
+        central.setObjectName("CentralRoot")
         self.setCentralWidget(central)
         outer = QHBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)

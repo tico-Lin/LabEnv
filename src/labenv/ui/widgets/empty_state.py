@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from labenv.ui.theme.icons import make_svg_icon
 from labenv.ui.theme.tokens import ThemeTokens
@@ -37,28 +37,30 @@ class EmptyStateWidget(QFrame):
         self.setAcceptDrops(accept_drops)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
+        outer.setContentsMargins(32, 28, 32, 28)
+        outer.setSpacing(10)
         outer.addStretch(1)
 
         self.icon_lbl = QLabel()
         self.icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        outer.addWidget(self.icon_lbl, alignment=Qt.AlignmentFlag.AlignHCenter)
+        outer.addWidget(self.icon_lbl)
 
-        outer.addSpacing(8)
         self.title_lbl = QLabel(title)
         self.title_lbl.setObjectName("SectionTitle")
         self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_lbl.setWordWrap(True)
+        self.title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         outer.addWidget(self.title_lbl)
 
         self.desc_lbl = QLabel(description)
         self.desc_lbl.setObjectName("MutedLabel")
         self.desc_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.desc_lbl.setWordWrap(True)
-        self.desc_lbl.setMaximumWidth(440)
-        outer.addWidget(self.desc_lbl, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.desc_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.desc_lbl.setContentsMargins(16, 2, 16, 2)
+        outer.addWidget(self.desc_lbl)
 
-        outer.addSpacing(12)
+        outer.addSpacing(6)
         self.action_btn = QPushButton(action_text)
         self.action_btn.setObjectName("PrimaryButton")
         self.action_btn.setVisible(bool(action_text))

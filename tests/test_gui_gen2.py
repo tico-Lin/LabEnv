@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
 
 from labenv.core import scanner
 from labenv.core.broker import LabEnvBroker
 from labenv.core.i18n import SUPPORTED_LOCALES, load_locale_catalog
 from labenv.core.models import InstalledPackage, UpdateCheckResult
 from labenv.ui.theme.manager import ThemeManager
-from labenv.ui.theme.tokens import LIGHT_TOKENS
+from labenv.ui.theme.stylesheet import build_stylesheet
+from labenv.ui.theme.tokens import DARK_TOKENS, LIGHT_TOKENS
 from labenv.ui.views.dialogs.bind_app_dialog import BindAppDialog
 from labenv.ui.views.main_window import MainWindow
+from labenv.ui.widgets.empty_state import EmptyStateWidget
 
 
 def _window(qtbot, tmp_path: Path) -> tuple[MainWindow, LabEnvBroker]:
@@ -180,3 +185,68 @@ def test_gen2_settings_view_seven_language_retranslation(qtbot, tmp_path: Path) 
         assert win.settings_view.sec_network_lbl.text() == c["settings.sec.network"]
         assert win.settings_view.sec_diag_lbl.text() == c["settings.sec.diagnostics"]
         assert win.toggle_log_btn.text() == c["activity.view_logs"]
+
+
+def test_gen2_stylesheet_transparent_labels_and_no_global_qwidget_bg() -> None:
+    for tokens in (LIGHT_TOKENS, DARK_TOKENS):
+        qss = build_stylesheet(tokens)
+        m = re.search(r"(?m)^QWidget\s*\{([^}]*)\}", qss)
+        assert m is not None
+        qwidget_block = m.group(1)
+        assert "background-color" not in qwidget_block
+        assert tokens.bg_canvas not in qwidget_block
+
+        # Explicit canvas containers receive bg_canvas
+        m_canvas = re.search(r"(?ms)^QMainWindow,[^{]*\{([^}]*)\}", qss)
+        assert m_canvas is not None
+        canvas_header = m_canvas.group(0).split("{", 1)[0]
+        for selector in (
+            "QMainWindow",
+            "QDialog",
+            "QStackedWidget",
+            "QScrollArea",
+            "QSplitter",
+            "QWidget#CentralRoot",
+            "QWidget#ScrollContent",
+        ):
+            assert selector in canvas_header
+        assert f"background-color: {tokens.bg_canvas};" in m_canvas.group(1)
+
+        # Lightweight text/check controls are transparent
+        m_trans = re.search(r"(?ms)^QLabel,[^{]*\{([^}]*)\}", qss)
+        assert m_trans is not None
+        trans_header = m_trans.group(0).split("{", 1)[0]
+        for selector in ("QLabel", "QCheckBox", "QRadioButton"):
+            assert selector in trans_header
+        assert "background-color: transparent;" in m_trans.group(1)
+
+        # Exact-class .QWidget selector used inside cards so buttons/inputs keep their own backgrounds
+        assert "QFrame#Card .QWidget" in qss
+        assert "QFrame#Card QWidget" not in qss
+        assert "QFrame#EmptyStateCard .QWidget" in qss
+        assert "QFrame#CollapsibleSection .QWidget" in qss
+        assert "QFrame#ActivityBar .QWidget" in qss
+
+
+def test_gen2_empty_state_multiline_cjk_not_clipped(qtbot) -> None:
+    c = load_locale_catalog("zh-TW")
+    widget = EmptyStateWidget(
+        "apps",
+        LIGHT_TOKENS,
+        title=c["apps.empty.title"],
+        description=c["apps.empty.desc"],
+        action_text=c["apps.bind_btn"],
+    )
+    qtbot.addWidget(widget)
+    widget.resize(360, 260)
+    widget.show()
+    qtbot.waitExposed(widget)
+    QApplication.processEvents()
+
+    assert widget.desc_lbl.height() >= widget.desc_lbl.sizeHint().height()
+    assert widget.desc_lbl.height() >= widget.desc_lbl.heightForWidth(widget.desc_lbl.width())
+
+    widget.adjustSize()
+    QApplication.processEvents()
+    assert widget.desc_lbl.height() >= widget.desc_lbl.sizeHint().height()
+

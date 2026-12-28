@@ -9,14 +9,35 @@ def build_stylesheet(t: ThemeTokens) -> str:
     """Build complete application QSS using point-based fonts for crisp 125%-200% Windows DPI."""
     return f"""
 QWidget {{
-    background-color: {t.bg_canvas};
     color: {t.text_primary};
     font-family: "Segoe UI", "Microsoft JhengHei UI", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans", sans-serif;
     font-size: 10pt;
 }}
 
-QMainWindow, QDialog {{
+QMainWindow,
+QDialog,
+QStackedWidget,
+QScrollArea,
+QScrollArea > QWidget,
+QSplitter,
+QWidget#CentralRoot,
+QWidget#ScrollContent {{
     background-color: {t.bg_canvas};
+}}
+
+QLabel,
+QCheckBox,
+QRadioButton {{
+    background-color: transparent;
+}}
+
+QFrame#Card .QWidget,
+QFrame#EmptyStateCard .QWidget,
+QFrame#CollapsibleSection .QWidget,
+QFrame#ActivityBar .QWidget,
+QGroupBox .QWidget,
+QTabWidget .QWidget {{
+    background-color: transparent;
 }}
 
 QFrame#Sidebar {{
