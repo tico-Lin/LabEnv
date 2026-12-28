@@ -233,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         env = dict(os.environ)
         env.update(extra)
         env["LABENV_DATA_DIR"] = str(root)
+        env.setdefault("PYTHONUTF8", "1")
         if kind == "gui" and _WIN:
             return _launch_windows_gui(cmd, env, root)
         if _WIN:

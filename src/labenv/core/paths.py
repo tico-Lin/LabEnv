@@ -231,6 +231,14 @@ class DataPaths:
         return self.root / "bin"
 
     @property
+    def tools_dir(self) -> Path:
+        return self.root / "tools"
+
+    @property
+    def tools_uv_dir(self) -> Path:
+        return self.tools_dir / "uv"
+
+    @property
     def envs_dir(self) -> Path:
         return self.root / "envs"
 

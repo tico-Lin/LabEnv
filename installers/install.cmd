@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
+set "PYTHONUTF8=1"
 set "SELF=%~f0"
 rem LabEnv bootstrap installer for Windows. No MSI, no preinstalled Python, no admin rights.
 rem Options: /Y  /CLI  /GUI  /DIR path  /WHEEL file  /VERSION x.y.z  /LANG code  /OFFLINE  /NOSHORTCUT  /NOPATH
@@ -137,14 +138,19 @@ set "LE_DIR=!INSTALL_DIR!"
 if "%OFFLINE%"=="0" set "UV_PYTHON_INSTALL_DIR=!INSTALL_DIR!\python"
 set "UV_NO_CONFIG=1"
 
+set "UV_SEED="
+if not defined UV_BIN if exist "!INSTALL_DIR!\tools\uv\uv.exe" set "UV_BIN=!INSTALL_DIR!\tools\uv\uv.exe"
 if not defined UV_BIN (
   if "%OFFLINE%"=="1" (echo ERROR: uv is missing and /OFFLINE was requested.& exit /b 1)
   echo   downloading standalone uv
   set "LE_UVDIR=!INSTALL_DIR!\tools\uv"
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $a='x86_64'; if($env:PROCESSOR_ARCHITECTURE -eq 'ARM64'){$a='aarch64'}; $n='uv-'+$a+'-pc-windows-msvc.zip'; $u='https://github.com/astral-sh/uv/releases/latest/download/'+$n; $t=Join-Path $env:TEMP ('labenv-uv-'+[guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $t | Out-Null; Invoke-WebRequest -Uri $u -OutFile ($t+'\'+$n) -UseBasicParsing; try{ $s=(Invoke-WebRequest -Uri ($u+'.sha256') -UseBasicParsing).Content; if($s -is [byte[]]){$s=[Text.Encoding]::ASCII.GetString($s)}; $want=($s.ToString().Trim().Split(' ')[0]).ToLower(); $got=(Get-FileHash ($t+'\'+$n) -Algorithm SHA256).Hash.ToLower(); if($want -ne $got){ throw 'uv checksum mismatch' } }catch{ if($_.Exception.Message -match 'mismatch'){ exit 3 } }; Expand-Archive -Path ($t+'\'+$n) -DestinationPath $env:LE_UVDIR -Force; Remove-Item -Recurse -Force $t"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $a='x86_64'; if($env:PROCESSOR_ARCHITECTURE -eq 'ARM64'){$a='aarch64'}; $n='uv-'+$a+'-pc-windows-msvc.zip'; $u='https://github.com/astral-sh/uv/releases/latest/download/'+$n; $t=Join-Path $env:TEMP ('labenv-uv-'+[guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $t | Out-Null; Invoke-WebRequest -Uri $u -OutFile ($t+'\'+$n) -UseBasicParsing; try{ $s=(Invoke-WebRequest -Uri ($u+'.sha256') -UseBasicParsing).Content; if($s -is [byte[]]){$s=[Text.Encoding]::ASCII.GetString($s)}; $want=($s.ToString().Trim().Split(' ')[0]).ToLower(); $got=(Get-FileHash ($t+'\'+$n) -Algorithm SHA256).Hash.ToLower(); if($want -ne $got){ throw 'uv checksum mismatch' } }catch{ if($_.Exception.Message -match 'mismatch'){ exit 3 } }; Expand-Archive -LiteralPath ($t+'\'+$n) -DestinationPath $env:LE_UVDIR -Force; $uvExe=Join-Path $env:LE_UVDIR 'uv.exe'; if(-not (Test-Path -LiteralPath $uvExe)){ $found=Get-ChildItem -LiteralPath $env:LE_UVDIR -Filter 'uv.exe' -Recurse | Select-Object -First 1; if($found){ Move-Item -LiteralPath $found.FullName -Destination $uvExe -Force } }; if(-not (Test-Path -LiteralPath $uvExe)){ throw 'uv.exe missing after extraction' }; Remove-Item -LiteralPath $t -Recurse -Force"
   if errorlevel 1 (echo ERROR: could not obtain uv.& exit /b 1)
   set "UV_BIN=!INSTALL_DIR!\tools\uv\uv.exe"
+  "!UV_BIN!" --version >nul 2>&1
+  if errorlevel 1 (echo ERROR: downloaded uv is not executable.& exit /b 1)
 )
+if /i "!UV_BIN!"=="!INSTALL_DIR!\tools\uv\uv.exe" set "UV_SEED=!INSTALL_DIR!\tools\uv\uv.exe"
 
 set "UV_OFF="
 set "UV_PY_PREF="
@@ -165,9 +171,12 @@ echo   slot_a created with managed Python 3.12
 if not defined WHEEL (
   if "%OFFLINE%"=="1" (echo ERROR: no /WHEEL given and /OFFLINE was requested.& exit /b 1)
   set "LE_VERSION=!LE_VERSION!"
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $h=@{}; if($env:LABENV_GITHUB_TOKEN){$h['Authorization']='Bearer '+$env:LABENV_GITHUB_TOKEN}; $api='https://api.github.com/repos/'+$env:LE_REPO+'/releases/'; if($env:LE_VERSION){$u=$api+'tags/v'+$env:LE_VERSION.TrimStart('v')}else{$u=$api+'latest'}; $r=Invoke-RestMethod -Uri $u -Headers $h; $tag=$r.tag_name; $ver=$tag.TrimStart('v'); $dl='https://github.com/'+$env:LE_REPO+'/releases/download/'+$tag; $w='labenv-'+$ver+'-py3-none-any.whl'; $d=$env:LE_DIR+'\downloads'; Invoke-WebRequest -Uri ($dl+'/'+$w) -Headers $h -OutFile ($d+'\'+$w) -UseBasicParsing; Invoke-WebRequest -Uri ($dl+'/checksums.txt') -Headers $h -OutFile ($d+'\checksums.txt') -UseBasicParsing; $line=Get-Content ($d+'\checksums.txt') | Where-Object { $_ -match ('[ *]'+[regex]::Escape($w)+'$') } | Select-Object -First 1; if(-not $line){ Write-Host 'checksums.txt has no entry for the wheel'; exit 4 }; $want=$line.Split(' ')[0].ToLower(); $got=(Get-FileHash ($d+'\'+$w) -Algorithm SHA256).Hash.ToLower(); if($want -ne $got){ Write-Host 'SHA-256 mismatch'; exit 3 }; Write-Host ('verified SHA-256 of '+$w); [IO.File]::WriteAllText(($d+'\wheel_path.txt'), ($d+'\'+$w), (New-Object Text.UTF8Encoding $false))"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $h=@{}; if($env:LABENV_GITHUB_TOKEN){$h['Authorization']='Bearer '+$env:LABENV_GITHUB_TOKEN}; $api='https://api.github.com/repos/'+$env:LE_REPO+'/releases/'; if($env:LE_VERSION){$u=$api+'tags/v'+$env:LE_VERSION.TrimStart('v')}else{$u=$api+'latest'}; $r=Invoke-RestMethod -Uri $u -Headers $h; $tag=$r.tag_name; $ver=$tag.TrimStart('v'); $dl='https://github.com/'+$env:LE_REPO+'/releases/download/'+$tag; $w='labenv-'+$ver+'-py3-none-any.whl'; $d=$env:LE_DIR+'\downloads'; Invoke-WebRequest -Uri ($dl+'/'+$w) -Headers $h -OutFile ($d+'\'+$w) -UseBasicParsing; Invoke-WebRequest -Uri ($dl+'/checksums.txt') -Headers $h -OutFile ($d+'\checksums.txt') -UseBasicParsing; $line=Get-Content ($d+'\checksums.txt') | Where-Object { $_ -match ('[ *]'+[regex]::Escape($w)+'$') } | Select-Object -First 1; if(-not $line){ Write-Host 'checksums.txt has no entry for the wheel'; exit 4 }; $want=$line.Split(' ')[0].ToLower(); $got=(Get-FileHash ($d+'\'+$w) -Algorithm SHA256).Hash.ToLower(); if($want -ne $got){ Write-Host 'SHA-256 mismatch'; exit 3 }; Write-Host ('verified SHA-256 of '+$w); [IO.File]::WriteAllText((Join-Path $d 'wheel_name.txt'), $w, (New-Object Text.UTF8Encoding $false))"
   if errorlevel 1 (echo ERROR: release download or verification failed.& exit /b 1)
-  set /p WHEEL=<"!INSTALL_DIR!\downloads\wheel_path.txt"
+  set "WHEEL_NAME="
+  set /p WHEEL_NAME=<"!INSTALL_DIR!\downloads\wheel_name.txt"
+  del /q "!INSTALL_DIR!\downloads\wheel_name.txt" >nul 2>&1
+  set "WHEEL=!INSTALL_DIR!\downloads\!WHEEL_NAME!"
 )
 if not exist "!WHEEL!" (echo ERROR: wheel not found: !WHEEL!& exit /b 1)
 
@@ -182,45 +191,23 @@ echo   installed LabEnv !INST_VER! into slot_a
 
 "!PY!" -c "import labenv.core.launcher as m, shutil, sys; shutil.copy(m.__file__, sys.argv[1])" "!INSTALL_DIR!\launcher\launcher.py"
 
-set "BASE_HOME="
-"!PY!" -c "import pathlib, sys; txt=pathlib.Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace'); val=''; [val:=l.split('=',1)[1].strip() for l in txt.splitlines() if l.strip().lower().startswith('home') and '=' in l]; pathlib.Path(sys.argv[2]).write_text(val, encoding='utf-8')" "!SLOT!\pyvenv.cfg" "!INSTALL_DIR!\home.txt"
-set /p BASE_HOME=<"!INSTALL_DIR!\home.txt"
-del "!INSTALL_DIR!\home.txt" >nul 2>&1
-if not defined BASE_HOME set "BASE_HOME=!SLOT!\Scripts"
-if not exist "!BASE_HOME!\python.exe" set "BASE_HOME=!SLOT!\Scripts"
-set "LE_BASEHOME=!BASE_HOME!"
-
 for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')"`) do set "NOW=%%D"
-(
-  echo {
-  echo   "schema_version": 1,
-  echo   "active_slot": "slot_a",
-  echo   "active_version": "!INST_VER!",
-  echo   "previous_slot": null,
-  echo   "previous_version": null,
-  echo   "updated_at": "!NOW!"
-  echo }
-) > "!INSTALL_DIR!\manager_active_slot.json.tmp"
-move /y "!INSTALL_DIR!\manager_active_slot.json.tmp" "!INSTALL_DIR!\manager_active_slot.json" >nul
+"!PY!" -c "import json, pathlib, sys; p=pathlib.Path(sys.argv[1]); tmp=p.with_suffix(p.suffix+'.tmp'); tmp.write_text(json.dumps({'schema_version':1,'active_slot':'slot_a','active_version':sys.argv[2],'previous_slot':None,'previous_version':None,'updated_at':sys.argv[3]}, indent=2)+'\n', encoding='utf-8'); tmp.replace(p)" "!INSTALL_DIR!\manager_active_slot.json" "!INST_VER!" "!NOW!"
+if errorlevel 1 (echo ERROR: could not write manager_active_slot.json.& exit /b 1)
 
-if not defined LE_LANG goto :skip_seed_lang
-"!PY!" -c "import json, pathlib, sys; from labenv.core.config import Settings; from labenv.core.i18n import SUPPORTED_LOCALES; lang=sys.argv[1].strip(); p=pathlib.Path(sys.argv[2]); lang in SUPPORTED_LOCALES or sys.exit(0); raw=json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}; cur=raw.get('language') if isinstance(raw, dict) else None; (not cur or cur=='system') and (lambda s: (setattr(s, 'language', lang), s.save(p)))(Settings.load(p))" "!LE_LANG!" "!INSTALL_DIR!\settings.json" >nul 2>&1
-:skip_seed_lang
+if defined LE_LANG goto :do_seed_settings
+if defined UV_SEED goto :do_seed_settings
+goto :skip_seed_settings
+:do_seed_settings
+"!PY!" -c "import json, pathlib, sys; from labenv.core.config import Settings; from labenv.core.i18n import SUPPORTED_LOCALES; lang, uv_p, p = sys.argv[1].strip(), sys.argv[2].strip(), pathlib.Path(sys.argv[3]); raw = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}; raw = raw if isinstance(raw, dict) else {}; s = Settings.load(p); chg = False; (lang and lang != 'system' and lang in SUPPORTED_LOCALES and (not raw.get('language') or raw.get('language') == 'system')) and (setattr(s, 'language', lang) or (chg := True)); (uv_p and pathlib.Path(uv_p).is_file() and not raw.get('uv_binary_path')) and (setattr(s, 'uv_binary_path', str(pathlib.Path(uv_p).resolve())) or (chg := True)); chg and s.save(p)" "!LE_LANG!" "!UV_SEED!" "!INSTALL_DIR!\settings.json" >nul 2>&1
+:skip_seed_settings
 
-(
-  echo @echo off
-  echo "!BASE_HOME!\python.exe" "!INSTALL_DIR!\launcher\launcher.py" cli %%*
-) > "!INSTALL_DIR!\bin\labenv.cmd"
-if "!MODE!"=="gui" (
-  (
-    echo @echo off
-    echo start "" "!BASE_HOME!\pythonw.exe" "!INSTALL_DIR!\launcher\launcher.py" gui %%*
-  ) > "!INSTALL_DIR!\bin\labenv-gui.cmd"
-)
+"!PY!" -c "import pathlib, sys; q, pc = chr(34), chr(37); root, slot, mode = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve(), sys.argv[3]; cfg = slot / 'pyvenv.cfg'; txt = cfg.read_text(encoding='utf-8', errors='replace') if cfg.is_file() else ''; home = ''; [home := l.split('=',1)[1].strip() for l in txt.splitlines() if l.strip().lower().startswith('home') and '=' in l]; bh = pathlib.Path(home).resolve() if home else (slot / 'Scripts'); bh = bh if (bh / 'python.exe').is_file() else (slot / 'Scripts'); rel = lambda exe: (pc + 'LE_ROOT' + pc + '\\' + str(exe.relative_to(root)).replace('/', '\\')) if exe.is_relative_to(root) else str(exe); hdr = ['@echo off', 'chcp 65001 >nul', 'setlocal', f'set {q}PYTHONUTF8=1{q}', f'for {pc}{pc}I in ({q}{pc}~dp0..{q}) do set {q}LE_ROOT={pc}{pc}~fI{q}']; lr = q + pc + 'LE_ROOT' + pc + '\\launcher\\launcher.py' + q; py_ref = q + rel(bh / 'python.exe') + q; pyw_ref = q + rel(bh / 'pythonw.exe') + q; (root / 'bin' / 'labenv.cmd').write_bytes(('\r\n'.join(hdr + [f'{py_ref} {lr} cli {pc}*']) + '\r\n').encode('utf-8')); mode == 'gui' and (root / 'bin' / 'labenv-gui.cmd').write_bytes(('\r\n'.join(hdr + [f'start {q}{q} {pyw_ref} {lr} gui {pc}*']) + '\r\n').encode('utf-8'))" "!INSTALL_DIR!" "!SLOT!" "!MODE!"
+if errorlevel 1 (echo ERROR: could not write launcher wrappers.& exit /b 1)
 
 type nul > "!INSTALL_DIR!\install_manifest.txt"
 if /i "!DO_SHORTCUT!"=="y" (
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $q=[char]34; $sm=Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\LabEnv'; New-Item -ItemType Directory -Force -Path $sm | Out-Null; $mf=$env:LE_DIR+'\install_manifest.txt'; $targets=@((Join-Path ([Environment]::GetFolderPath('Desktop')) 'LabEnv.lnk'), (Join-Path $sm 'LabEnv.lnk')); foreach($t in $targets){ $l=$w.CreateShortcut($t); $l.TargetPath=(Join-Path $env:LE_BASEHOME 'pythonw.exe'); $l.Arguments=$q+$env:LE_DIR+'\launcher\launcher.py'+$q+' gui'; $l.WorkingDirectory=$env:LE_DIR; $l.Description='LabEnv'; $l.Save(); Add-Content -Path $mf -Value $t -Encoding UTF8 }; Add-Content -Path $mf -Value $sm -Encoding UTF8"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$cfg=Join-Path $env:LE_DIR 'slots\slot_a\pyvenv.cfg'; $bh=Join-Path $env:LE_DIR 'slots\slot_a\Scripts'; if(Test-Path -LiteralPath $cfg){ $hl=Get-Content -LiteralPath $cfg -Encoding UTF8 | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -Last 1; if($hl){ $cand=($hl -split '=',2)[1].Trim(); if(Test-Path -LiteralPath (Join-Path $cand 'pythonw.exe')){ $bh=$cand } } }; $w=New-Object -ComObject WScript.Shell; $q=[char]34; $sm=Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\LabEnv'; New-Item -ItemType Directory -Force -Path $sm | Out-Null; $mf=Join-Path $env:LE_DIR 'install_manifest.txt'; $targets=@((Join-Path ([Environment]::GetFolderPath('Desktop')) 'LabEnv.lnk'), (Join-Path $sm 'LabEnv.lnk')); foreach($t in $targets){ $l=$w.CreateShortcut($t); $l.TargetPath=(Join-Path $bh 'pythonw.exe'); $l.Arguments=$q+(Join-Path $env:LE_DIR 'launcher\launcher.py')+$q+' gui'; $l.WorkingDirectory=$env:LE_DIR; $l.Description='LabEnv'; $l.Save(); Add-Content -LiteralPath $mf -Value $t -Encoding UTF8 }; Add-Content -LiteralPath $mf -Value $sm -Encoding UTF8"
   if errorlevel 1 (echo   warning: shortcut creation failed) else (echo   shortcuts created)
 )
 if /i "!DO_PATH!"=="y" (
@@ -262,7 +249,7 @@ exit /b 0
 ::UN::  echo LabEnv is still running. Close it and run this uninstaller again.
 ::UN::  exit /b 1
 ::UN::)
-::UN::powershell -NoProfile -ExecutionPolicy Bypass -Command "$mf=$env:LE_DIR+'\install_manifest.txt'; if(Test-Path $mf){ Get-Content $mf | Where-Object { $_ } | ForEach-Object { if(Test-Path $_){ Remove-Item -Recurse -Force $_ -ErrorAction SilentlyContinue } } }; $b=$env:LE_DIR+'\bin'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p -and ($p.Split(';') -contains $b)){ $parts=@($p.Split(';') | Where-Object { $_ -and $_ -ne $b }); [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }"
+::UN::powershell -NoProfile -ExecutionPolicy Bypass -Command "$mf=Join-Path $env:LE_DIR 'install_manifest.txt'; if(Test-Path -LiteralPath $mf){ Get-Content -LiteralPath $mf -Encoding UTF8 | Where-Object { $_ } | ForEach-Object { if(Test-Path -LiteralPath $_){ Remove-Item -LiteralPath $_ -Recurse -Force -ErrorAction SilentlyContinue } } }; $b=Join-Path $env:LE_DIR 'bin'; $p=[Environment]::GetEnvironmentVariable('Path','User'); if($p -and ($p.Split(';') -contains $b)){ $parts=@($p.Split(';') | Where-Object { $_ -and $_ -ne $b }); [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }"
 ::UN::echo Shortcuts and the user PATH entry were removed.
 ::UN::set "KEEP=y"
 ::UN::if "%PURGE%"=="1" set "KEEP=n"

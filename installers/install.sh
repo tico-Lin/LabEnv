@@ -108,6 +108,12 @@ if [ "$OFFLINE" -eq 0 ]; then
   export UV_PYTHON_INSTALL_DIR="$INSTALL_DIR/python"
 fi
 export UV_NO_CONFIG=1
+export PYTHONUTF8=1
+
+UV_SEED=""
+if [ -z "$UV_BIN" ] && [ -x "$INSTALL_DIR/tools/uv/uv" ]; then
+  UV_BIN="$INSTALL_DIR/tools/uv/uv"
+fi
 
 if [ -z "$UV_BIN" ]; then
   [ "$OFFLINE" -eq 0 ] || die "uv is missing and offline mode is requested."
@@ -130,6 +136,10 @@ if [ -z "$UV_BIN" ]; then
   tar -xzf "$tmp/uv.tgz" -C "$tmp"
   cp "$tmp"/uv-*/uv "$INSTALL_DIR/tools/uv/uv"; chmod +x "$INSTALL_DIR/tools/uv/uv"
   UV_BIN="$INSTALL_DIR/tools/uv/uv"
+  "$UV_BIN" --version >/dev/null 2>&1 || die "Downloaded uv is not executable."
+fi
+if [ "$UV_BIN" = "$INSTALL_DIR/tools/uv/uv" ]; then
+  UV_SEED="$INSTALL_DIR/tools/uv/uv"
 fi
 
 UV_OFF=()
@@ -190,30 +200,43 @@ cat > "$INSTALL_DIR/manager_active_slot.json.tmp" <<EOF
 EOF
 mv -f "$INSTALL_DIR/manager_active_slot.json.tmp" "$INSTALL_DIR/manager_active_slot.json"
 
-if [ -n "$LANG_CODE" ] && [ "$LANG_CODE" != "system" ]; then
-  "$SLOT/bin/python" - "$LANG_CODE" "$INSTALL_DIR/settings.json" <<'PY' >/dev/null 2>&1 || true
+if [ -n "$LANG_CODE" ] || [ -n "$UV_SEED" ]; then
+  "$SLOT/bin/python" - "$LANG_CODE" "$UV_SEED" "$INSTALL_DIR/settings.json" <<'PY' >/dev/null 2>&1 || true
 import json, pathlib, sys
 from labenv.core.config import Settings
 from labenv.core.i18n import SUPPORTED_LOCALES
 
 lang = sys.argv[1].strip()
-p = pathlib.Path(sys.argv[2])
-if lang in SUPPORTED_LOCALES:
-    raw = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-    cur = raw.get("language") if isinstance(raw, dict) else None
-    if not cur or cur == "system":
-        s = Settings.load(p)
+uv_path = sys.argv[2].strip()
+p = pathlib.Path(sys.argv[3])
+raw = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+if not isinstance(raw, dict):
+    raw = {}
+s = Settings.load(p)
+changed = False
+if lang and lang != "system" and lang in SUPPORTED_LOCALES:
+    cur_lang = raw.get("language")
+    if not cur_lang or cur_lang == "system":
         s.language = lang
-        s.save(p)
+        changed = True
+if uv_path and pathlib.Path(uv_path).is_file():
+    cur_uv = raw.get("uv_binary_path")
+    if not cur_uv:
+        s.uv_binary_path = str(pathlib.Path(uv_path).resolve())
+        changed = True
+if changed:
+    s.save(p)
 PY
 fi
 
 cat > "$INSTALL_DIR/bin/labenv" <<EOF
 #!/usr/bin/env bash
+export PYTHONUTF8=1
 exec "$BASE_PY" "$INSTALL_DIR/launcher/launcher.py" cli "\$@"
 EOF
 cat > "$INSTALL_DIR/bin/labenv-gui" <<EOF
 #!/usr/bin/env bash
+export PYTHONUTF8=1
 exec "$BASE_PY" "$INSTALL_DIR/launcher/launcher.py" gui "\$@"
 EOF
 chmod +x "$INSTALL_DIR/bin/labenv" "$INSTALL_DIR/bin/labenv-gui"

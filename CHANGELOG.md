@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Bundled `tools/uv` Discovery Without System `PATH` & Non-ASCII Windows UTF-8 Hardening** (`labenv.core.uv_engine`, `labenv.core.paths`, `labenv.core.broker`, `labenv.core.launcher`, `installers/install.cmd`, `installers/install.sh`):
+  - Fixed `UvEngine._resolve_uv_binary()` to resolve in order: explicit `uv_binary` / `settings.uv_binary_path`, `LABENV_UV_BIN`, `<DATA_ROOT>/tools/uv/uv(.exe)`, `<DATA_ROOT>/bin/uv(.exe)`, and system `PATH`, and to report every checked `tools/uv` and `bin` path on failure.
+  - Added `DataPaths.tools_dir` / `DataPaths.tools_uv_dir` and wired `tools_uv_dir` from `LabEnvBroker`.
+  - Updated `install.cmd` and `install.sh` to verify downloaded `uv` executability, flatten nested archive extraction on Windows, seed `uv_binary_path` in `settings.json` when empty, default `PYTHONUTF8=1` in launcher/wrappers, emit pure-ASCII relative `%LE_ROOT%` `.cmd` wrappers under `chcp 65001`, avoid non-ASCII `set /p` round-trips, and read `install_manifest.txt` with `-Encoding UTF8`.
+  - Added clean-`PATH` `tools/uv` regression tests and dual-platform CI `labenv --json doctor` guards (including a non-ASCII install path on `windows-latest`).
+
 ### Changed
 - **Generation 2 UI Overhaul (`labenv.ui`)**:
   - Removed the global "Pro Mode" toggle (`Settings.ui_mode` preserved for backwards compatibility with older `settings.json` files) in favor of contextual progressive disclosure (`CollapsibleSection`).

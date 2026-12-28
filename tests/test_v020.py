@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,7 +17,10 @@ import pytest
 
 from labenv.core import doctor, launcher, scanner, self_update
 from labenv.core.broker import LabEnvBroker
+from labenv.core.config import Settings
+from labenv.core.errors import UvEngineError
 from labenv.core.i18n import SUPPORTED_LOCALES
+from labenv.core.uv_engine import UvEngine
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALLERS = ROOT / "installers"
@@ -408,11 +414,64 @@ def test_install_cmd_static_contract() -> None:
         "uninstall.cmd",
         "UV_PYTHON_INSTALL_DIR",
         "manager_active_slot.json",
+        "uv_binary_path",
+        "chcp 65001",
+        "~dp0..",
+        "PYTHONUTF8=1",
     ):
         assert needle in text, needle
-    # Embedded uninstaller must itself start with @echo off and chcp 65001.
+    # Embedded uninstaller must itself start with @echo off, chcp 65001, and read manifest as UTF-8.
     body = [l[6:] for l in lines if l.startswith("::UN::")]
     assert body[0].lower() == "@echo off" and body[1].lower().startswith("chcp 65001")
+    assert "-Encoding UTF8" in "\n".join(body)
+
+
+def test_uv_resolution_tools_uv_priority_non_ascii_and_error_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.delenv("LABENV_UV_BIN", raising=False)
+    monkeypatch.setattr("labenv.core.uv_engine.shutil.which", lambda _name: None)
+
+    exe_name = "uv.exe" if sys.platform == "win32" else "uv"
+    data_root = tmp_path / "使用者_測試" / "LabEnv"
+
+    # 1. Missing everywhere -> error lists BOTH tools/uv and bin candidate paths.
+    with pytest.raises(UvEngineError) as exc_info:
+        LabEnvBroker(data_root=data_root)
+    err_msg = str(exc_info.value)
+    assert str(data_root / "tools" / "uv" / exe_name) in err_msg
+    assert str(data_root / "bin" / exe_name) in err_msg
+
+    def _make_stub(path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n", encoding="utf-8")
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        return path
+
+    # 2. bin/uv works when tools/uv is absent.
+    bin_uv = _make_stub(data_root / "bin" / exe_name)
+    assert LabEnvBroker(data_root=data_root).uv.uv_binary == bin_uv.resolve()
+
+    # 3. tools/uv takes precedence over bin/uv (and standalone UvEngine infers tools/uv).
+    tools_uv = _make_stub(data_root / "tools" / "uv" / exe_name)
+    assert LabEnvBroker(data_root=data_root).uv.uv_binary == tools_uv.resolve()
+    assert UvEngine(managed_bin_dir=data_root / "bin").uv_binary == tools_uv.resolve()
+
+    # 4. LABENV_UV_BIN overrides tools/uv.
+    env_uv = _make_stub(tmp_path / "env_uv" / exe_name)
+    monkeypatch.setenv("LABENV_UV_BIN", str(env_uv))
+    assert LabEnvBroker(data_root=data_root).uv.uv_binary == env_uv.resolve()
+
+    # 5. settings.uv_binary_path overrides LABENV_UV_BIN.
+    cfg_uv = _make_stub(tmp_path / "cfg_uv" / exe_name)
+    s = Settings(uv_binary_path=str(cfg_uv))
+    s.save(data_root / "settings.json")
+    assert LabEnvBroker(data_root=data_root).uv.uv_binary == cfg_uv.resolve()
+
+    # 6. Explicit uv_binary argument overrides settings.uv_binary_path.
+    arg_uv = _make_stub(tmp_path / "arg_uv" / exe_name)
+    assert LabEnvBroker(data_root=data_root, uv_binary=arg_uv).uv.uv_binary == arg_uv.resolve()
 
 
 def test_install_cmd_and_sh_have_no_local_paths_or_emoji() -> None:
@@ -439,7 +498,7 @@ def test_install_sh_offline_smoke(tmp_path: Path) -> None:
     )
     assert res.returncode == 0, res.stderr
     wheel = next(dist.glob("labenv-*.whl"))
-    inst = tmp_path / "inst dir"
+    inst = tmp_path / "inst 測試"
     res = subprocess.run(
         ["bash", str(INSTALLERS / "install.sh"), "--yes", "--cli", "--offline", "--no-path",
          "--lang", "ja", "--dir", str(inst), "--wheel", str(wheel)],
@@ -464,9 +523,51 @@ def test_install_sh_offline_smoke(tmp_path: Path) -> None:
     assert ptr["active_slot"] == "slot_a"
     out = subprocess.run([str(inst / "bin" / "labenv"), "--version"], capture_output=True, text=True)
     assert out.returncode == 0 and "labenv" in out.stdout
+
+    # Clean-PC guard: place uv ONLY in <inst>/tools/uv/uv and strip uv from PATH.
+    sys_uv = shutil.which("uv")
+    assert sys_uv is not None
+    bundled_uv = inst / "tools" / "uv" / "uv"
+    bundled_uv.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(sys_uv, bundled_uv)
+    bundled_uv.chmod(bundled_uv.stat().st_mode | stat.S_IEXEC)
+
+    clean_env = dict(os.environ)
+    clean_env.pop("LABENV_UV_BIN", None)
+    clean_env["PATH"] = os.pathsep.join(
+        p for p in clean_env.get("PATH", "").split(os.pathsep) if p and not (Path(p) / "uv").is_file()
+    )
+    assert shutil.which("uv", path=clean_env["PATH"]) is None
+
+    doc = subprocess.run(
+        [str(inst / "bin" / "labenv"), "--json", "doctor"],
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert doc.returncode == 0, doc.stdout + doc.stderr
+    rep = json.loads(doc.stdout)
+    assert rep["uv"]["binary"] == str(bundled_uv.resolve())
+    assert str(rep["uv"]["version"]).startswith("uv ")
+
+    # Re-run install.sh with only tools/uv/uv visible: seeds uv_binary_path without overwriting language.
+    res3 = subprocess.run(
+        ["bash", str(INSTALLERS / "install.sh"), "--yes", "--cli", "--offline", "--no-path",
+         "--lang", "fr", "--dir", str(inst), "--wheel", str(wheel)],
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    )
+    assert res3.returncode == 0, res3.stdout + res3.stderr
+    settings3 = json.loads((inst / "settings.json").read_text(encoding="utf-8"))
+    assert settings3["language"] == "ja"
+    assert settings3["uv_binary_path"] == str(bundled_uv.resolve())
+
     # Pointer lost -> still launches (fallback).
     (inst / "manager_active_slot.json").unlink()
-    out = subprocess.run([str(inst / "bin" / "labenv"), "--version"], capture_output=True, text=True)
+    out = subprocess.run([str(inst / "bin" / "labenv"), "--version"], env=clean_env, capture_output=True, text=True)
     assert out.returncode == 0
     # Uninstall, keeping data, then purge.
     keep = subprocess.run(["bash", str(inst / "uninstall.sh")], input="y\n", capture_output=True, text=True)

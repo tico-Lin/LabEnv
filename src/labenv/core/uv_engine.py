@@ -109,35 +109,62 @@ class UvEngine:
         *,
         uv_binary: Path | str | None = None,
         managed_bin_dir: Path | None = None,
+        tools_uv_dir: Path | None = None,
         default_index_url: str | None = None,
     ) -> None:
-        self.uv_binary = self._resolve_uv_binary(uv_binary, managed_bin_dir)
+        self.uv_binary = self._resolve_uv_binary(
+            uv_binary, managed_bin_dir, tools_uv_dir=tools_uv_dir
+        )
         self.default_index_url = default_index_url
         self.offline = False
 
     @staticmethod
     def _resolve_uv_binary(
-        explicit: Path | str | None, managed_bin_dir: Path | None
+        explicit: Path | str | None,
+        managed_bin_dir: Path | None,
+        *,
+        tools_uv_dir: Path | None = None,
     ) -> Path:
-        if explicit is not None:
-            p = canonicalize_path(explicit)
+        if explicit is not None and str(explicit).strip():
+            p = canonicalize_path(str(explicit).strip())
             if p.is_file():
                 return p
             raise UvEngineError(f"Configured uv binary does not exist: '{p}'.")
 
+        env_uv = os.environ.get("LABENV_UV_BIN", "").strip()
+        if env_uv:
+            p = canonicalize_path(env_uv)
+            if p.is_file():
+                return p
+            raise UvEngineError(f"Configured LABENV_UV_BIN does not exist: '{p}'.")
+
         exe_name = "uv.exe" if is_windows_platform() else "uv"
-        if managed_bin_dir is not None:
-            bundled = managed_bin_dir / exe_name
-            if bundled.is_file():
-                return canonicalize_path(bundled)
+        checked: list[Path] = []
+
+        resolved_tools_uv = tools_uv_dir
+        if (
+            resolved_tools_uv is None
+            and managed_bin_dir is not None
+            and managed_bin_dir.name == "bin"
+        ):
+            resolved_tools_uv = managed_bin_dir.parent / "tools" / "uv"
+
+        for directory in (resolved_tools_uv, managed_bin_dir):
+            if directory is not None:
+                candidate = directory / exe_name
+                checked.append(candidate)
+                if candidate.is_file():
+                    return canonicalize_path(candidate)
 
         found = shutil.which("uv")
         if found:
             return canonicalize_path(found)
 
+        checked_desc = ", ".join(str(c) for c in checked) if checked else "none"
         raise UvEngineError(
-            "Could not locate 'uv' binary in LabEnv bin directory or system PATH. "
-            "Install uv or configure uv_binary_path in settings.json."
+            "Could not locate 'uv' binary in LabEnv tools/uv or bin directories "
+            f"(checked: {checked_desc}) or system PATH. "
+            "Install uv, set LABENV_UV_BIN, or configure uv_binary_path in settings.json."
         )
 
     def _run_uv(

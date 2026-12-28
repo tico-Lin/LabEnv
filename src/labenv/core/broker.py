@@ -64,6 +64,7 @@ class LabEnvBroker:
         self.uv = UvEngine(
             uv_binary=uv_binary or self.settings.uv_binary_path,
             managed_bin_dir=self.paths.bin_dir,
+            tools_uv_dir=self.paths.tools_uv_dir,
             default_index_url=self.settings.pypi_index_url,
         )
         self.resolver = PackageResolver(self.registry, self.uv, self.locks)

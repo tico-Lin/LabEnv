@@ -116,13 +116,38 @@ jobs:
         run: |
           set -euo pipefail
           uv build --wheel --out-dir dist-smoke
+          INST="${RUNNER_TEMP}/labenv-smoke"
           bash installers/install.sh --yes --cli --offline --no-path --lang de \
-            --dir "${RUNNER_TEMP}/labenv-smoke" --wheel dist-smoke/labenv-*.whl
-          python -c "import json, pathlib; assert json.loads((pathlib.Path('${RUNNER_TEMP}/labenv-smoke') / 'settings.json').read_text(encoding='utf-8'))['language'] == 'de'"
-          "${RUNNER_TEMP}/labenv-smoke/bin/labenv" --version
-          rm -f "${RUNNER_TEMP}/labenv-smoke/manager_active_slot.json"
-          "${RUNNER_TEMP}/labenv-smoke/bin/labenv" --version
-          "${RUNNER_TEMP}/labenv-smoke/uninstall.sh" --purge
+            --dir "${INST}" --wheel dist-smoke/labenv-*.whl
+          python -c "import json, pathlib; assert json.loads((pathlib.Path('${INST}') / 'settings.json').read_text(encoding='utf-8'))['language'] == 'de'"
+          "${INST}/bin/labenv" --version
+          rm -f "${INST}/manager_active_slot.json"
+          "${INST}/bin/labenv" --version
+
+          # Clean-PC guard: place uv ONLY in <inst>/tools/uv and strip uv from PATH
+          mkdir -p "${INST}/tools/uv"
+          cp "$(command -v uv)" "${INST}/tools/uv/uv"
+          chmod +x "${INST}/tools/uv/uv"
+          CLEAN_PATH="$(python -c '
+          import os, pathlib
+          parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and not (pathlib.Path(p) / "uv").is_file()]
+          print(os.pathsep.join(parts))
+          ')"
+          if env PATH="${CLEAN_PATH}" bash -c 'command -v uv >/dev/null 2>&1'; then
+            echo "ERROR: uv still visible on CLEAN_PATH" >&2
+            exit 1
+          fi
+          env -u LABENV_UV_BIN PATH="${CLEAN_PATH}" "${INST}/bin/labenv" --json doctor > "${RUNNER_TEMP}/doctor-linux.json"
+          python - "${RUNNER_TEMP}/doctor-linux.json" "${INST}/tools/uv/uv" <<'PY'
+          import json, pathlib, sys
+          rep = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          want = str(pathlib.Path(sys.argv[2]).resolve())
+          assert rep["uv"]["binary"] == want, (rep["uv"]["binary"], want)
+          assert str(rep["uv"]["version"]).startswith("uv "), rep["uv"]
+          print("Clean-PATH tools/uv doctor OK:", rep["uv"])
+          PY
+
+          "${INST}/uninstall.sh" --purge
 
       - name: Offline installer smoke test (install.cmd with a local wheel)
         if: runner.os == 'Windows'
@@ -132,13 +157,17 @@ jobs:
           uv build --wheel --out-dir dist-smoke
           if ($LASTEXITCODE -ne 0) { throw "uv build failed ($LASTEXITCODE)" }
           $wheel = (Get-ChildItem dist-smoke\labenv-*.whl | Select-Object -First 1).FullName
-          $inst = Join-Path $env:RUNNER_TEMP 'labenv-smoke'
-          if (Test-Path $inst) { Remove-Item -Recurse -Force $inst }
+          $inst = Join-Path $env:RUNNER_TEMP 'labenv-smoke-測試'
+          if (Test-Path -LiteralPath $inst) { Remove-Item -LiteralPath $inst -Recurse -Force }
 
           & ".\installers\install.cmd" /Y /CLI /OFFLINE /NOSHORTCUT /NOPATH /LANG zh-TW /DIR $inst /WHEEL $wheel
           if ($LASTEXITCODE -ne 0) { throw "install.cmd failed ($LASTEXITCODE)" }
 
-          $lang = (Get-Content -Encoding UTF8 (Join-Path $inst 'settings.json') | ConvertFrom-Json).language
+          $wrapperText = Get-Content -LiteralPath (Join-Path $inst 'bin\labenv.cmd') -Raw -Encoding UTF8
+          if ($wrapperText -notmatch 'chcp 65001') { throw "bin\labenv.cmd missing chcp 65001" }
+          Write-Host "Wrapper UTF-8 header OK"
+
+          $lang = (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $inst 'settings.json') | ConvertFrom-Json).language
           if ($lang -ne 'zh-TW') { throw "Expected seeded language 'zh-TW', got '$lang'" }
           Write-Host "Seeded language OK: $lang"
 
@@ -148,14 +177,45 @@ jobs:
           }
           Write-Host "Initial launch OK: $ver1"
 
-          Remove-Item -Force (Join-Path $inst 'manager_active_slot.json')
+          Remove-Item -Force -LiteralPath (Join-Path $inst 'manager_active_slot.json')
           $ver2 = (& "$inst\bin\labenv.cmd" --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $ver2 -notmatch '^labenv ') {
             throw "Fallback labenv --version failed after pointer removal: $ver2 (exit $LASTEXITCODE)"
           }
           Write-Host "Fallback launch OK: $ver2"
 
+          # Clean-PC guard: copy uv into <inst>\tools\uv\uv.exe and strip system uv from PATH
+          $toolsUvDir = Join-Path $inst 'tools\uv'
+          New-Item -ItemType Directory -Force -Path $toolsUvDir | Out-Null
+          $srcUv = (Get-Command uv).Source
+          $bundledUv = Join-Path $toolsUvDir 'uv.exe'
+          Copy-Item -LiteralPath $srcUv -Destination $bundledUv -Force
+
+          $origPath = $env:PATH
+          $origEnvUv = $env:LABENV_UV_BIN
+          try {
+            $cleanParts = $origPath.Split(';') | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'uv.exe')) }
+            $env:PATH = ($cleanParts -join ';')
+            Remove-Item Env:LABENV_UV_BIN -ErrorAction SilentlyContinue
+            if ($null -ne (Get-Command uv -ErrorAction SilentlyContinue)) {
+              throw "uv is still visible on cleaned PATH"
+            }
+            $docRaw = (& "$inst\bin\labenv.cmd" --json doctor | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "labenv doctor failed without system uv ($LASTEXITCODE): $docRaw" }
+            $doc = $docRaw | ConvertFrom-Json
+            if (-not $doc.uv.binary.EndsWith('\tools\uv\uv.exe')) {
+              throw "Expected uv.binary under tools\uv\uv.exe, got '$($doc.uv.binary)'"
+            }
+            if ($doc.uv.version -notmatch '^uv ') {
+              throw "Unexpected uv.version: '$($doc.uv.version)'"
+            }
+            Write-Host "Clean-PATH tools\uv doctor OK: $($doc.uv.binary) ($($doc.uv.version))"
+          } finally {
+            $env:PATH = $origPath
+            if ($null -ne $origEnvUv) { $env:LABENV_UV_BIN = $origEnvUv }
+          }
+
           & "$inst\uninstall.cmd" /purge
           if ($LASTEXITCODE -ne 0) { throw "uninstall.cmd /purge failed ($LASTEXITCODE)" }
-          if (Test-Path $inst) { throw "Install directory still exists after uninstall: $inst" }
+          if (Test-Path -LiteralPath $inst) { throw "Install directory still exists after uninstall: $inst" }
           Write-Host "Windows offline installer smoke test passed."
