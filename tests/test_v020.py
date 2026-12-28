@@ -424,6 +424,12 @@ def test_install_cmd_static_contract() -> None:
     body = [l[6:] for l in lines if l.startswith("::UN::")]
     assert body[0].lower() == "@echo off" and body[1].lower().startswith("chcp 65001")
     assert "-Encoding UTF8" in "\n".join(body)
+    # No stray '!' outside !VAR! pairs in EnableDelayedExpansion batch lines (e.g. Python '!=').
+    for lineno, line in enumerate(lines, 1):
+        if line.startswith(("::UN::", "::WIZ::", "rem ")):
+            continue
+        stripped = re.sub(r"![A-Za-z_][A-Za-z0-9_:~,=-]*!", "", line)
+        assert "!" not in stripped, f"install.cmd:{lineno} has stray '!': {line}"
 
 
 def test_uv_resolution_tools_uv_priority_non_ascii_and_error_message(
