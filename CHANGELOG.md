@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.3.2] - 2026-12-28
+
 ### Fixed
 - **Default Manager GitHub Repository & Legacy `settings.json` Fallback** (`labenv`, `labenv.core.config`, `installers/install.cmd`, `installers/install.sh`):
   - Added `DEFAULT_MANAGER_GITHUB_REPO = "tico-Lin/LabEnv"` and set it as the default for `Settings.manager_github_repo`.
