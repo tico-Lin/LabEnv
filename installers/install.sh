@@ -129,10 +129,10 @@ if [ -z "$UV_BIN" ]; then
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
   base="https://github.com/astral-sh/uv/releases/latest/download/uv-$triple.tar.gz"
   curl -fsSL "$base" -o "$tmp/uv.tgz"
-  if curl -fsSL "$base.sha256" -o "$tmp/uv.sha" 2>/dev/null; then
-    want="$(cut -d' ' -f1 "$tmp/uv.sha")"
-    [ "$(sha256_of "$tmp/uv.tgz")" = "$want" ] || die "uv archive checksum mismatch."
-  fi
+  curl -fsSL "$base.sha256" -o "$tmp/uv.sha" || die "Failed to download uv checksum file ($base.sha256)."
+  want="$(cut -d' ' -f1 "$tmp/uv.sha")"
+  [ -n "$want" ] || die "uv checksum file is empty."
+  [ "$(sha256_of "$tmp/uv.tgz")" = "$want" ] || die "uv archive checksum mismatch."
   tar -xzf "$tmp/uv.tgz" -C "$tmp"
   cp "$tmp"/uv-*/uv "$INSTALL_DIR/tools/uv/uv"; chmod +x "$INSTALL_DIR/tools/uv/uv"
   UV_BIN="$INSTALL_DIR/tools/uv/uv"
